@@ -2,6 +2,8 @@
 
 本协议在任何 EEGNet 训练之前写定。下列“已确定”的条目与 SWLDA 实验保持一致；“训练前确定”的条目必须在第一次训练前填写并提交，提交后不再根据验证结果修改。
 
+修订（2026-12-02，在任何 EEGNet 训练之前）：“停止点”原定按 SE003 最后 6 个验证字符的加权 log-loss 选 checkpoint。由于报告指标也在这组字符上计算，这样会使 EEGNet 结果偏乐观，而 SWLDA 没有类似的选择，因此改为训练字符内部的分组验证，验证字符只用于报告。
+
 ## 已确定
 
 | 项目 | 规定 |
@@ -14,7 +16,7 @@
 | 标准化 | 只用该模型的训练数据计算 |
 | 类别加权 | 训练权重由 `bigp3bci_probability.binary_class_weights(training_labels)` 计算，只用该模型的训练标签 |
 | 主指标 | 验证集 flash ROC-AUC，逐被试计算后宏平均；同时报告类别加权 flash log-loss |
-| 停止点 | 用 `FlashLogLossEarlyStopping` 按验证集加权 log-loss 选 checkpoint，同时记录 AUC；字符准确率不参与选择 |
+| 停止点 | 只用训练字符做按字符分组的内部 3 折验证，SE003 最后 6 个验证字符不参与任何选择。分折方式：该模型的训练字符（历史字符和前 k 个当前字符）在各自 Session 内按采集顺序编号 i，第 i 个字符分到第 i mod 3 折，因此每折都包含各 Session 的字符。每折用另外两折训练，标准化和类别权重只用这两折计算；用 `FlashLogLossEarlyStopping` 按留出折的加权 log-loss 早停，并记录该折的 best_epoch 和 AUC，被 A 规则排除的 flash 不参与。E 取 3 折 best_epoch 的中位数（epoch 从 1 计，不按训练集大小换算）。最后用全部训练字符和同一种子重新训练 E 个 epoch，取最后一个 epoch 的权重，再在验证集上评估一次。字符准确率不参与选择 |
 | 评估 | `model.eval()`，关闭梯度 |
 | 统计 | 按被试 bootstrap 10,000 次，种子 20261126，百分位 95% 区间；比较为被试内配对差值 |
 
@@ -22,12 +24,12 @@
 
 | 项目 | 取值 |
 |---|---|
-| 网络结构与超参数（F1、D、F2、卷积核长度、dropout） | |
-| 优化器、学习率、batch size | |
-| 最大 epoch 数与 patience | |
-| 随机种子（网络初始化） | |
-| 历史数据量探索（notebook 08 计划）是否采用固定 epoch 数而不早停；若是，epoch 数 | |
+| 网络结构与超参数（F1、D、F2、卷积核长度、dropout） | EEGNet-8,2（Lawhern 等，2018），不调参。输入为 1×16×205（256 Hz，不降采样，预处理与 SWLDA 相同）。F1=8，D=2，F2=16。时间卷积核长度 128（=fs/2；原文在 128 Hz 下取 64），same padding。depthwise 空间卷积 (16,1)，max-norm 1。BatchNorm，ELU。AvgPool (1,4)。可分离卷积核 (1,32)（原文在 128 Hz 下取 16，对应约 500 ms）。AvgPool (1,8)。展平后得到 16×6=96 维，接 2 类全连接层（max-norm 0.25），softmax 后的目标类概率作为 flash 分数。dropout=0.5（原文被试内取 0.5）。损失为类别加权交叉熵，权重见“类别加权” |
+| 优化器、学习率、batch size | Adam，学习率 1e-3，betas=(0.9, 0.999)，weight decay 0，不使用学习率调度。batch size 64，每个 epoch 重新打乱，`drop_last=True`（最小的训练集是仅当前 k=3 的内部折，含 2 个字符、252 个 flash，不会出现空 batch） |
+| 最大 epoch 数与 patience | 内部折训练最多 300 个 epoch，使用 `FlashLogLossEarlyStopping(patience=30, min_delta=0)`，每个 epoch 结束后在留出折上评估一次。该折的 best_epoch 是加权 log-loss 最低的 epoch，并列时取较早的；到达 300 个 epoch 仍未触发停止时同样取最低点。最终模型不早停，训练满 E 个 epoch（E ≤ 300） |
+| 随机种子（网络初始化） | 种子 {0,1,2,3,4}，同时用于网络初始化和 batch 打乱；同一种子下的 3 个内部折和最终模型都用这个种子。每个（被试、训练方案、k）训练 5 次（每次含 3 个内部折和 1 个最终模型），不挑选最好的种子：先在被试内对 5 个种子的指标取均值，再做宏平均和 bootstrap。各种子的结果都保存。在 CPU 上训练，并设置 `torch.use_deterministic_algorithms(True)`。仅当前方案没有 k=0 的模型（与 SWLDA 相同） |
+| 历史数据量探索（notebook 08 计划）是否采用固定 epoch 数而不早停；若是，epoch 数 | 是。每个 k 用一个固定的 epoch 数 E_k，取主方案“历史 S1+S2＋当前”在同一 k 下 50 个模型（10 名被试 × 5 个种子）内部验证得到的 E 的中位数（取整），因此 E_k 不含任何验证字符的信息。同一 k 下所有 H 都用 E_k，不做内部验证：用全部训练字符训练满 E_k 个 epoch，取最后一个 epoch 的权重。网络种子等于子集计划中的种子 s。该分析要在主方案完成之后才能运行 |
 
 ## 输出
 
-每次运行在 `outputs/` 下新建目录，保存配置快照、来源哈希、逐 flash 分数、逐被试指标和选中的 checkpoint，并在 `docs/experiment_log.md` 追加一行。
+每次运行在 `outputs/` 下新建目录，保存配置快照、来源哈希、内部分折清单、各内部折的 best_epoch 与留出折指标、E、最终模型权重、逐 flash 分数和逐被试指标，并在 `docs/experiment_log.md` 追加一行。

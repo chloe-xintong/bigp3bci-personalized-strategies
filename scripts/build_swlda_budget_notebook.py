@@ -80,20 +80,19 @@ display(Image(filename=str(OUT / 'character_accuracy_curves.png')))
 display(overall[['scheme', 'k', 'correct_characters', 'validation_characters', 'pooled_accuracy']])
 '''),md('''## EEGNet 的停止点
 
-以上结果均为 SWLDA。`src/bigp3bci_flash_early_stopping.py` 提供 `FlashAUCEarlyStopping`（越大越好）和 `FlashLogLossEarlyStopping`（类别加权 log-loss，越小越好）。训练前固定一种规则：用加权 log-loss 选停止点，同时记录 AUC。评估时使用 `model.eval()` 并关闭梯度。
+以上结果均为 SWLDA。`src/bigp3bci_flash_early_stopping.py` 提供 `FlashAUCEarlyStopping`（越大越好）和 `FlashLogLossEarlyStopping`（类别加权 log-loss，越小越好）。EEGNet 的停止规则见 `docs/eegnet_protocol.md`：在训练字符内部做按字符分组的 3 折验证，用留出折的加权 log-loss 早停，取 3 折 best_epoch 的中位数 E，再用全部训练字符训练 E 个 epoch。SE003 最后 6 个验证字符只用于报告，不参与停止点选择。评估时使用 `model.eval()` 并关闭梯度。
 
 ```python
-stopper = FlashLogLossEarlyStopping(patience=15)
-# 在 EEGNet 训练循环中：
-# decision = stopper.update(validation_flash_labels, validation_positive_probabilities, epoch)
-# if decision['improved']:
-#     best_state = copy.deepcopy(model.state_dict())
+stopper = FlashLogLossEarlyStopping(patience=30)
+# 在某个内部折的训练循环中：
+# decision = stopper.update(heldout_fold_flash_labels, heldout_fold_positive_probabilities, epoch)
 # if decision['should_stop']:
 #     break
-# 训练结束后：model.load_state_dict(best_state)
+# 该折的 best_epoch = decision['best_epoch']
+# 3 折结束后：E = median(best_epochs)，再用全部训练字符训练 E 个 epoch
 ```
 
-训练加权可用 `bigp3bci_probability.binary_class_weights(training_labels)`，得到 `N/(2N_class)` 的权重，只从该模型预算内的训练标签计算。patience=15 为接口默认值。
+训练加权可用 `bigp3bci_probability.binary_class_weights(training_labels)`，得到 `N/(2N_class)` 的权重，只从该模型（或该内部折）的训练标签计算。
 '''),md('''## 复现
 
 运行 `python scripts/run_swlda_calibration_budget.py`（已有输出时用 `--output` 指定新目录），配置为 `configs/swlda_calibration_budget.json`。补算概率层和加权 log-loss：`python scripts/add_weighted_logloss.py`，结果在 `weighted_logloss/`。重画图：`python scripts/plot_swlda_calibration_budget.py`；重建报告：`python scripts/build_swlda_budget_notebook.py`。
