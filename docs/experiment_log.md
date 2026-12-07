@@ -19,3 +19,4 @@
 | 2026-11-26 | Session 漂移描述 | `check_session_drift.py` | `outputs/session_drift_descriptive_v1` | `03ff479` | 否 |
 | 2026-11-26 | 历史数据量（探索性） | `run_history_amount_exploratory.py` | `outputs/history_amount_exploratory_v1` | `03ff479` | 否 |
 | 2026-11-26 | EA 敏感性 | `run_ea_sensitivity.py` | `outputs/ea_sensitivity_v1` | `0ceb52f` | 否 |
+| 2026-12-07 | 眨眼敏感性（A8、AT） | `run_swlda_rejection_experiment.py` | `outputs/swlda_all_studyf_blink_sensitivity_v1` | `b89c6db` | 否 |
