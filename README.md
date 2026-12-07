@@ -21,6 +21,7 @@ Validation accuracy: A 78.9%, B 76.7%, C 68.9% (180 characters).*
 | Calibration budget | [07](notebooks/07_swlda_calibration_budget.ipynb) | History S1+S2 alone (k=0) 0.809; current only rises from 0.749 (k=3) to 0.820 (k=12); history + current 0.823 at k=3 and 0.832 at k=12 |
 | Historical data amount | [08](notebooks/08_history_amount_exploratory.ipynb) | Gains from history are largest at small k and flatten after about 18 historical characters (exploratory) |
 | Euclidean alignment | [09](notebooks/09_ea_sensitivity.ipynb) | Macro B−A +0.001 / +0.005 / +0.007 at k=3/6/12, all intervals include 0; F_07 +0.04 to +0.07 (exploratory) |
+| Blink sensitivity (planned) | — | A8 (8 channels) and AT (tanh soft clip) on top of policy A; not yet run, see [protocol](docs/blink_sensitivity_protocol.md) |
 
 ## Repository layout
 
@@ -120,6 +121,11 @@ python scripts/audit_swlda_saved_experiment.py outputs/swlda_all_studyf_v3
 python scripts/plot_swlda_all_studyf_accuracy.py
 python scripts/build_three_session_experiment_notebook.py --all-studyf   # notebook 06
 
+# Blink sensitivity (A/B/C must reproduce v3; adds A8 and AT)
+python scripts/run_swlda_rejection_experiment.py --config configs/swlda_all_studyf_blink_sensitivity.json --output outputs/swlda_all_studyf_blink_sensitivity_v1
+python scripts/audit_swlda_saved_experiment.py outputs/swlda_all_studyf_blink_sensitivity_v1 --reference outputs/swlda_all_studyf_v3
+python scripts/plot_swlda_all_studyf_accuracy.py --output outputs/swlda_all_studyf_blink_sensitivity_v1
+
 # Calibration budget and exploratory analyses
 python scripts/run_swlda_calibration_budget.py          # notebook 07 (includes weighted log-loss)
 python scripts/add_weighted_logloss.py                  # only for runs saved before log-loss was added
@@ -194,6 +200,17 @@ characters. In v1, policy C waits an additional 1.34 s after character completio
 candidates, and four of its characters have no output (counted as errors). v2 runs with
 `run_full_three_session_preprocessing.py` and `build_three_session_experiment_notebook.py` without the
 `--all-studyf` flag; v1 is built with `build_swlda_experiment_notebook.py`.
+
+### Blink sensitivity (planned, not yet run)
+
+Policy C's drop from A (78.9% → 68.9%) comes almost entirely from F_05 and F_25, the two subjects with the
+most blink-candidate overlap. Following the [protocol](docs/blink_sensitivity_protocol.md), the v3 run is
+repeated with two extra conditions that keep every policy-A epoch and change one thing each:
+**A8** uses only Fz, Cz, P3, Pz, P4, PO7, PO8 and Oz (Fz is the only frontal channel), and **AT** applies
+per-channel `m + c·tanh((x − m)/c)` to the filtered epoch samples before window means, with m the median
+and c = 3 × 1.4826 × MAD estimated from that model's retained training epochs only. A/B/C must match v3
+exactly (checked by the audit's `--reference`). Implementation: `src/bigp3bci_feature_variants.py`;
+the runner builds variants from the optional `variants` config key and leaves v3 configs unchanged.
 
 ### Calibration budget (notebook 07)
 
@@ -284,7 +301,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | Data access | `data_policy` |
 | Preprocessing and QC | `preprocessing`, `continuous_qc`, `policy_comparison` |
 | Blink detection and review | `expanded_pilot`, `candidate_review`, `blink_boundaries`, `boundary_review`, `blind_review`, `bounded_prominence`, `plateau_metrics` |
-| SWLDA and evaluation | `swlda`, `probability`, `flash_early_stopping` |
+| SWLDA and evaluation | `swlda`, `feature_variants`, `probability`, `flash_early_stopping` |
 | Exploratory analyses | `calibration_budget`, `history_amount`, `euclidean_alignment` |
 | Figures | `budget_plot`, `figure_style` |
 
@@ -301,6 +318,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | `swlda_rejection_experiment.json` | `run_swlda_rejection_experiment.py` | `outputs/swlda_rejection_experiment_v1` |
 | `swlda_three_sessions.json` | `run_swlda_rejection_experiment.py --config` | `outputs/swlda_three_sessions_v2` |
 | `swlda_all_studyf.json` | `run_swlda_rejection_experiment.py --config` | `outputs/swlda_all_studyf_v3` |
+| `swlda_all_studyf_blink_sensitivity.json` | `run_swlda_rejection_experiment.py --config` | `outputs/swlda_all_studyf_blink_sensitivity_v1` |
 | `swlda_calibration_budget.json` | `run_swlda_calibration_budget.py` | `outputs/swlda_calibration_budget_train_validation_v1` |
 | `session_drift_descriptive.json` | `check_session_drift.py` | `outputs/session_drift_descriptive_v1` |
 | `history_amount_exploratory.json` | `run_history_amount_exploratory.py` | `outputs/history_amount_exploratory_v1` |
@@ -308,7 +326,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 
 ### Documents
 
-- [`docs/history_amount_exploratory_protocol.md`](docs/history_amount_exploratory_protocol.md), [`docs/ea_sensitivity_protocol.md`](docs/ea_sensitivity_protocol.md): rules fixed before each exploratory run.
+- [`docs/history_amount_exploratory_protocol.md`](docs/history_amount_exploratory_protocol.md), [`docs/ea_sensitivity_protocol.md`](docs/ea_sensitivity_protocol.md), [`docs/blink_sensitivity_protocol.md`](docs/blink_sensitivity_protocol.md): rules fixed before each exploratory or sensitivity run.
 - [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md): EEGNet rules; open items are filled in before the first training run.
 - [`docs/blink_detector_freeze.md`](docs/blink_detector_freeze.md): frozen detector version, parameters and development files.
 - [`docs/experiment_log.md`](docs/experiment_log.md): date, commit and Test access of every run.

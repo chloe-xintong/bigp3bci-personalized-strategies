@@ -1,4 +1,4 @@
-"""CPU SWLDA experiment: frozen character split, A/B/C policies and full-trial decoding."""
+"""CPU SWLDA experiment: frozen character split, A/B/C policies, optional fixed feature variants and full-trial decoding."""
 from pathlib import Path
 import os
 for key in ['OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS']:
@@ -13,6 +13,7 @@ from bigp3bci_preprocessing import file_hash
 from bigp3bci_data_policy import require_train_edf,require_train_record
 from bigp3bci_continuous_qc import read_bigp3bci_edf
 from bigp3bci_swlda import fit_swlda,score_swlda,window_features,auc_rank,decode_character
+from bigp3bci_feature_variants import channel_feature_columns,robust_channel_scale,soft_clip,fit_swlda_on_columns
 OUT=ROOT/'outputs/swlda_rejection_experiment_v1'
 
 
@@ -155,7 +156,53 @@ def prepare(cfg):
  return manifest,e,x,active,split,policy,characters,feature_order
 
 
-def run_models(cfg,e,x,active,split,policy,characters,feature_order):
+def build_variants(cfg,manifest,e,policy,x):
+ """Fixed feature variants on top of a base policy (same kept epochs); empty without cfg['variants']."""
+ variants={};clip_rows=[]
+ folders={r.edf_name:ROOT/r.results_path for r in manifest.itertuples()}
+ channels=cfg['features']['channels'];windows=cfg['features']['windows_per_channel']
+ for name,v in cfg.get('variants',{}).items():
+  if name in cfg['strategies']:raise ValueError('Variant name collides with a strategy: '+name)
+  if v['base_policy'] not in cfg['strategies']:raise ValueError('Unknown base policy for variant '+name)
+  columns=channel_feature_columns(channels,v['channels'],windows) if v.get('channels') else None
+  matrix=x
+  if v.get('soft_clip'):
+   multiplier=float(v['soft_clip']['multiplier']);mad_to_sd=float(v['soft_clip']['mad_to_sd'])
+   base=policy[policy.policy.eq(v['base_policy'])]
+   kept=np.zeros(len(x),bool);kept[base.feature_row.to_numpy(int)]=base.would_keep.to_numpy(bool)
+   matrix=np.full_like(x,np.nan)
+   for model_id,g in e.groupby('model_id',sort=True):
+    loaded=[]
+    for edf,rows in g.groupby('edf_name',sort=True):
+     rows=rows.sort_values('feature_row')
+     with np.load(folders[edf]/'epochs_all.npz') as saved:
+      if not np.array_equal(saved['event_index'],rows.event_index):raise ValueError('Epoch/event ID mismatch')
+      loaded.append((rows,saved['eeg_v'].astype(float),float(saved['sfreq'])))
+    # Center and scale come only from this model's retained training epochs.
+    training=[eeg[(rows.set.eq('train').to_numpy()&kept[rows.feature_row.to_numpy(int)])&np.isfinite(eeg).all(axis=(1,2))] for rows,eeg,_ in loaded]
+    training=np.concatenate(training)
+    center,sd=robust_channel_scale(training,mad_to_sd);scale=multiplier*sd
+    for rows,eeg,fs in loaded:
+     features,_=window_features(soft_clip(eeg,center,scale),fs,cfg['features'])
+     matrix[rows.feature_row.to_numpy(int)]=features
+    exceed=(np.abs(training-center[None,:,None])>scale[None,:,None]).mean(axis=(0,2))
+    for ch,channel in enumerate(channels):
+     clip_rows.append(dict(variant=name,model_id=model_id,channel=channel,training_epochs=len(training),
+       center_uv=center[ch]*1e6,robust_sd_uv=sd[ch]*1e6,scale_uv=scale[ch]*1e6,training_fraction_beyond_scale=float(exceed[ch])))
+   if not np.array_equal(np.isfinite(matrix),np.isfinite(x)):raise ValueError('Soft-clipped features do not cover the same finite rows')
+  variants[name]=dict(base_policy=v['base_policy'],matrix=matrix,columns=columns)
+  print('Variant',name,'base',v['base_policy'],'features',x.shape[1] if columns is None else len(columns),'soft_clip',bool(v.get('soft_clip')),flush=True)
+ if clip_rows:
+  pd.DataFrame(clip_rows).to_csv(OUT/'soft_clip_parameters.csv',index=False)
+  np.savez_compressed(OUT/'variant_features.npz',**{n:v['matrix'] for n,v in variants.items() if v['matrix'] is not x})
+ if variants:
+  (OUT/'variant_definitions.json').write_text(json.dumps({n:dict(cfg['variants'][n],feature_columns=None if v['columns'] is None else v['columns'].tolist())
+   for n,v in variants.items()},indent=2),encoding='utf8')
+ return variants
+
+
+def run_models(cfg,e,x,active,split,policy,characters,feature_order,variants=None):
+ conditions=[(s,s,x,None) for s in cfg['strategies']]+[(n,v['base_policy'],v['matrix'],v['columns']) for n,v in (variants or {}).items()]
  scores=[];predictions=[];character_evidence=[];group_counts=[];models=[];auc_rows=[];budgets=[]
  model_dir=OUT/'models';model_dir.mkdir(exist_ok=True)
  for model_id,g in e.groupby('model_id',sort=True):
@@ -164,25 +211,25 @@ def run_models(cfg,e,x,active,split,policy,characters,feature_order):
   acquired=sum(float(h.trial_end_seconds.max()-h.trial_start_seconds.min()) for _,h in train_trials.groupby('edf_name'))
   file_groups=g[['subject_id','session_id','site']].iloc[0].to_dict()
   fold_scores={}
-  for strategy in cfg['strategies']:
-   q=policy[(policy.model_id==model_id)&(policy.policy==strategy)].copy()
+  for strategy,base_policy,xc,columns in conditions:
+   q=policy[(policy.model_id==model_id)&(policy.policy==base_policy)].copy()
    q=q.merge(e.drop(columns=['model_id','set','feature_row','character_key']),on=['edf_name','event_index'],validate='one_to_one')
    q=q.sort_values('feature_row').reset_index(drop=True)
    train=q.set.eq('train')&q.would_keep
    y=q.label.map({'non-target':0,'target':1}).to_numpy(float)
-   finite=np.isfinite(x[q.feature_row.to_numpy(int)]).all(axis=1)
+   finite=np.isfinite(xc[q.feature_row.to_numpy(int)]).all(axis=1)
    train &= np.isfinite(y)&finite
    fit_rows=q.loc[train,'feature_row'].to_numpy(int)
    start=time.perf_counter()
    try:
-    model=fit_swlda(x[fit_rows],y[train],cfg['swlda'])
+    model=fit_swlda(xc[fit_rows],y[train],cfg['swlda']) if columns is None else fit_swlda_on_columns(xc[fit_rows],y[train],columns,cfg['swlda'])
     fit_status=model['status']
    except ValueError as exc:
     model=None;fit_status='unavailable: '+str(exc)
    elapsed=time.perf_counter()-start
    score=np.full(len(q),np.nan)
    can_score=q.would_keep.to_numpy(bool)&finite
-   if model is not None:score[can_score]=score_swlda(model,x[q.loc[can_score,'feature_row'].to_numpy(int)])
+   if model is not None:score[can_score]=score_swlda(model,xc[q.loc[can_score,'feature_row'].to_numpy(int)])
    q['target_score']=score;q['has_score']=np.isfinite(score)
    q['score_status']=np.where(~q.would_keep,'rejected_no_score',np.where(q.has_score,'scored','model_unavailable_or_nonfinite'))
    q['policy']=strategy;q['fit_status']=fit_status
@@ -238,7 +285,7 @@ def run_models(cfg,e,x,active,split,policy,characters,feature_order):
      group_counts.append(dict(model_id=model_id,policy=strategy,edf_name=trial.edf_name,character_key=trial.character_key,
        stimulus_group_id=stim,total_flashes=len(gg),valid_flashes=int(gg.would_keep.sum()),scored_flashes=int(gg.has_score.sum())))
    print('SWLDA',model_id,strategy,'train',len(fit_rows),'features',nselected,fit_status,flush=True)
-  # Fair auxiliary AUC on exactly the same scored validation event IDs.
+  # Fair auxiliary AUC on exactly the same scored validation event IDs (all conditions).
   common=None
   for strategy,q in fold_scores.items():
    keys=set(zip(q.loc[q.set.eq('validation')&q.has_score,'edf_name'],q.loc[q.set.eq('validation')&q.has_score,'event_index']))
@@ -247,7 +294,7 @@ def run_models(cfg,e,x,active,split,policy,characters,feature_order):
    selected=q[q.set.eq('validation')].copy()
    keep=np.array([(a,b) in common for a,b in zip(selected.edf_name,selected.event_index)])
    selected=selected[keep]
-   auc_rows.append(dict(model_id=model_id,policy=strategy,**file_groups,scope='common_valid_scored_epochs_A_B_C',n_epochs=len(selected),
+   auc_rows.append(dict(model_id=model_id,policy=strategy,**file_groups,scope='common_valid_scored_epochs_'+'_'.join(fold_scores),n_epochs=len(selected),
        auc=auc_rank(selected.label.map({'non-target':0,'target':1}).to_numpy(float),selected.target_score)))
  result=dict(scores=pd.concat(scores,ignore_index=True),predictions=pd.DataFrame(predictions),evidence=pd.DataFrame(character_evidence),groups=pd.DataFrame(group_counts),
              models=pd.DataFrame(models),auc=pd.DataFrame(auc_rows),budgets=pd.DataFrame(budgets))
@@ -268,15 +315,17 @@ def main():
  if snapshot.exists() and json.loads(snapshot.read_text())!=cfg:raise ValueError('Experiment settings changed; use a new version')
  snapshot.write_text(json.dumps(cfg,indent=2),encoding='utf8')
  manifest,e,x,active,split,policy,characters,feature_order=prepare(cfg)
+ variants=build_variants(cfg,manifest,e,policy,x)
+ conditions=list(cfg['strategies'])+list(variants)
  inventory=split.groupby(['subject_id','session_id','set']).agg(character_trials=('character_key','size'),flashes=('flashes','sum')).reset_index()
  inventory.to_csv(OUT/'character_inventory_and_split.csv',index=False)
  # Membership data used by decoder is frozen independently of all true labels.
- result=run_models(cfg,e,x,active,split,policy,characters,feature_order)
+ result=run_models(cfg,e,x,active,split,policy,characters,feature_order,variants)
  for key,name in [('scores','epoch_scores'),('predictions','character_predictions'),('evidence','character_evidence'),('groups','stimulus_group_flash_counts'),('models','model_summary'),('auc','validation_auc'),('budgets','calibration_and_retention')]:
   result[key].to_csv(OUT/(name+'.csv'),index=False)
  pred=result['predictions']
  expected=set(split.loc[split.set.eq('validation'),'character_key'])
- for strategy in cfg['strategies']:
+ for strategy in conditions:
   if set(pred.loc[pred.policy.eq(strategy),'character_key'])!=expected:raise AssertionError('Validation characters differ between strategies')
  for level,keys in [('overall',[]),('subject',['subject_id']),('session',['subject_id','session_id']),('edf',['edf_name'])]:
   summary=pred.groupby(['policy']+keys).agg(validation_characters=('correct','size'),correct_characters=('correct','sum'),character_accuracy=('correct','mean'),
@@ -289,7 +338,7 @@ def main():
  paired=pred.pivot(index=['model_id','edf_name','character_key','true_character'],columns='policy',values=['correct','predicted_character','output_available','valid_flashes','prediction_available_seconds','evidence_ready_seconds'])
  paired.columns=['_'.join(c) for c in paired.columns];paired=paired.reset_index();paired.to_csv(OUT/'paired_character_comparison.csv',index=False)
  comparisons=[]
- for first,second in [('A','B'),('A','C'),('B','C')]:
+ for first,second in cfg.get('paired_comparisons',[['A','B'],['A','C'],['B','C']]):
   a=paired['correct_'+first].astype(bool);b=paired['correct_'+second].astype(bool)
   gains=int((~a&b).sum());losses=int((a&~b).sum())
   comparisons.append(dict(first=first,second=second,characters=len(paired),second_only_correct=gains,first_only_correct=losses,
@@ -305,6 +354,9 @@ def main():
    mapping_available=True,mapping_disagreement_count=0,baseline=None,
    timing_limit='sample-clock simulation includes epoch/confirmation/character waits, excludes unmeasured hardware communication and per-epoch compute latency',
    C_interval_version=cfg['blink_interval_version'],
+   **(dict(conditions=conditions,variants={n:cfg['variants'][n] for n in variants},
+           variant_implementation_file='src/bigp3bci_feature_variants.py',
+           variant_implementation_sha256=file_hash(ROOT/'src/bigp3bci_feature_variants.py')) if variants else {}),
    model_statuses=result['models'].fit_status.value_counts().to_dict(),software=dict(numpy=np.__version__,pandas=pd.__version__,scipy=__import__('scipy').__version__),
    limitation='small chronological development holdout; prior preprocessing development used these Train records, not independent final evaluation'),indent=2),encoding='utf8')
  print(pd.read_csv(OUT/'overall_character_summary.csv').to_string(index=False),flush=True)
