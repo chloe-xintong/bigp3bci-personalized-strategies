@@ -212,6 +212,11 @@ and c = 3 × 1.4826 × MAD estimated from that model's retained training epochs 
 exactly (checked by the audit's `--reference`). Implementation: `src/bigp3bci_feature_variants.py`;
 the runner builds variants from the optional `variants` config key and leaves v3 configs unchanged.
 
+![Character accuracy for A, B, C, A8 and AT](docs/figures/blink_sensitivity_accuracy.png)
+
+*Validation character accuracy for the three v3 policies plus A8 (8 channels) and AT (tanh soft clip),
+overall (left) and per subject (right, 18 characters each).*
+
 Results (2026-12-07, `outputs/swlda_all_studyf_blink_sensitivity_v1`): the audit reproduced all 90 v3
 A/B/C models and their character predictions exactly. Correct characters out of 180:
 
