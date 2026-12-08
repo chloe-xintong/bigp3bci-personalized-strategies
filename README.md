@@ -3,7 +3,8 @@
 Development pipeline for the bigP3BCI dataset (StudyF, row/column P300 speller): causal
 preprocessing, epoch-level quality control, blink-candidate detection, and a project-owned SWLDA
 classifier. The analyses ask how epoch rejection, current-session calibration data and historical
-sessions affect decoding, as groundwork for personalized models (EEGNet next).
+sessions affect decoding, as groundwork for personalized models, and compare SWLDA with EEGNet-8,2
+under a frozen protocol.
 
 All analyses use Train EDFs; the Test split is held out (see [Test-set policy](#test-set-policy)).
 
@@ -22,6 +23,7 @@ Validation accuracy: A 78.9%, B 76.7%, C 68.9% (180 characters).*
 | Historical data amount | [08](notebooks/08_history_amount_exploratory.ipynb) | Gains from history are largest at small k and flatten after about 18 historical characters (exploratory) |
 | Euclidean alignment | [09](notebooks/09_ea_sensitivity.ipynb) | Macro B−A +0.001 / +0.005 / +0.007 at k=3/6/12, all intervals include 0; F_07 +0.04 to +0.07 (exploratory) |
 | Blink sensitivity | — | Character accuracy A 78.9%, A8 (8 channels) 80.6%, AT (tanh soft clip) 79.4%; F_05 stays at 18/18, so A's accuracy is mainly P300 (see [protocol](docs/blink_sensitivity_protocol.md)) |
+| EEGNet calibration budget | — | EEGNet above SWLDA at every budget: +0.052 at current-only k=3 (0.801 vs 0.749), +0.026 at history + current k=12 (0.857 vs 0.832); all subject-bootstrap intervals exclude 0 (see [protocol](docs/eegnet_protocol.md)) |
 
 ## Repository layout
 
@@ -90,7 +92,7 @@ were run after those results had been seen and are labelled exploratory.
 | [07](notebooks/07_swlda_calibration_budget.ipynb) | SWLDA calibration budget, last-six SE003 Train validation | `run_swlda_calibration_budget.py`, `configs/swlda_calibration_budget.json` |
 | [08](notebooks/08_history_amount_exploratory.ipynb) | Historical-file amount H × current budget k (exploratory) | `run_history_amount_exploratory.py`, `configs/history_amount_exploratory.json` |
 | [09](notebooks/09_ea_sensitivity.ipynb) | Session-wise Euclidean alignment sensitivity (exploratory) | `run_ea_sensitivity.py`, `configs/ea_sensitivity.json` |
-| 10 | EEGNet (planned) | [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md) |
+| — | EEGNet calibration budget (results in this README; no notebook yet) | `run_eegnet_calibration_budget.py`, `configs/eegnet_calibration_budget.json`, [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md) |
 | [A1](notebooks/A1_continuous_eeg_manual_qc.ipynb) | Appendix: continuous EEG manual QC record | interactive (Qt) |
 
 Notebooks 01–04 and 06 combine related reports: the main result comes first and earlier experiments
@@ -137,6 +139,11 @@ python scripts/plot_history_amount.py
 python scripts/run_ea_sensitivity.py                    # notebook 09
 python scripts/plot_ea_sensitivity.py
 python scripts/summarize_blink_label_association.py
+
+# EEGNet calibration budget (CPU, one thread per process; about 140 CPU-hours)
+python scripts/run_eegnet_calibration_budget.py --subjects F_03     # one process per subject, same --output
+python scripts/run_eegnet_calibration_budget.py --subjects F_05 --seeds 0 --output outputs/<smoke-name>   # quick check
+python scripts/plot_eegnet_calibration_budget.py
 ```
 
 Rebuild a report with its `build_*_notebook.py` script, then execute it with the `bigp3bci` kernel.
@@ -262,6 +269,57 @@ the figures from saved CSVs. A quick check run:
 for EEGNet, and `bigp3bci_probability.binary_class_weights` computes training class weights; the rules
 are fixed in [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md).
 
+### EEGNet calibration budget
+
+![EEGNet vs SWLDA by calibration budget](docs/figures/eegnet_calibration_budget_auc.png)
+
+*Left: macro-mean validation flash ROC-AUC over 10 subjects, EEGNet solid (mean of 5 seeds) and SWLDA
+dashed. Middle and right: per-subject EEGNet − SWLDA AUC for each k, with the macro mean and its
+subject-bootstrap 95% interval in the shaded row.*
+
+EEGNet-8,2 follows the [protocol](docs/eegnet_protocol.md) frozen at `c1f7398` and reuses the
+SWLDA calibration-budget design exactly: same policy-A epochs from `outputs/swlda_all_studyf_v3`, same
+training characters, and the same last six SE003 Train characters as fixed validation, evaluated once.
+Schemes are current only (k = 3, 6, 12) and history S1+S2 + current (k = 0, 3, 6, 12), each with 5
+seeds: 350 models. Input is all 16 channels × 205 samples in µV, standardized per channel with
+training-epoch statistics only. Training uses Adam (1e-3), batch 64 and class-weighted cross-entropy on
+CPU with one thread and deterministic algorithms. The epoch count E is the median of the best epochs from
+three inner folds (training character i of each Session goes to fold i mod 3; flash log-loss early
+stopping, patience 30, at most 300 epochs), and the final model trains E epochs on all training characters.
+Implementation: `src/bigp3bci_eegnet.py`, `scripts/run_eegnet_calibration_budget.py`.
+
+Results (2026-12-08, `outputs/eegnet_calibration_budget_v1`, code `51ab73c`). Macro validation flash
+ROC-AUC, paired difference with subject-bootstrap 95% interval, and correct validation characters out of
+60 (EEGNet: mean over seeds):
+
+| Scheme | k | SWLDA | EEGNet | EEGNet − SWLDA | Subjects higher | Correct characters SWLDA → EEGNet |
+|---|---|---|---|---|---|---|
+| Current only | 3 | 0.749 | 0.801 | +0.052 [0.027, 0.077] | 8/10 | 39 → 45.8 |
+| Current only | 6 | 0.795 | 0.821 | +0.026 [0.013, 0.042] | 10/10 | 42 → 46.0 |
+| Current only | 12 | 0.820 | 0.846 | +0.026 [0.016, 0.037] | 10/10 | 46 → 49.0 |
+| History + current | 0 | 0.809 | 0.827 | +0.018 [0.009, 0.027] | 8/10 | 46 → 48.8 |
+| History + current | 3 | 0.823 | 0.839 | +0.016 [0.007, 0.025] | 8/10 | 48 → 48.8 |
+| History + current | 6 | 0.822 | 0.842 | +0.019 [0.001, 0.036] | 8/10 | 48 → 50.0 |
+| History + current | 12 | 0.832 | 0.857 | +0.026 [0.015, 0.036] | 10/10 | 49 → 51.4 |
+
+EEGNet is higher at every budget and the gain is largest with the least current data (k = 3). Character
+accuracy is secondary and descriptive; many subjects are at 6/6 with both models. EEGNet's weighted
+log-loss is lower for every subject (0.40–0.52 against SWLDA's 0.74–0.93 after its Platt step), but
+SWLDA is above ln 2 there, so this mostly reflects calibration that does not transfer across sessions
+rather than better ranking. Within EEGNet, history + current minus current only is +0.038 / +0.021 /
++0.012 AUC at k = 3 / 6 / 12, with 8–9 of 10 subjects higher, and every interval includes 0.
+
+Subject notes: F_07's history does not transfer. In 19 of its 20 history + current runs, the inner folds
+select E = 1–4 and validation AUC is 0.49–0.65, below its current-only AUC (0.69–0.72); SWLDA shows
+the same direction. F_06 and F_23 stay weak with both models (AUC 0.51–0.76). Of 1,050 inner folds, 11
+reached the 300-epoch cap; one F_23 current-only k = 3 run selected E = 1, as the protocol's known
+limitation for k = 3 anticipates.
+
+Checks: training and validation character and flash counts equal the SWLDA run for every subject,
+scheme and k; no fixed validation character entered training or selection; the F_05 seed-0 smoke run
+and the full run give identical flash probabilities. The run took 139 CPU-hours (19 h with 10
+processes). `plot_eegnet_calibration_budget.py` redraws the figure from saved CSVs.
+
 ### Historical data amount (notebook 08, exploratory)
 
 ![Macro mean by historical amount](docs/figures/history_amount_macro.png)
@@ -311,6 +369,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | `audit_history_amount_exploratory.py` | Independent audit of the history-amount analysis, shown in notebook 08 |
 | `audit_studyf_abc_strategies.py` | Independent audit of the v3 A/B/C experiment |
 | `plot_swlda_calibration_budget.py` | Redraw notebook 07 figures (AUC, accuracy, log-loss curves and small multiples) from saved CSVs without refitting |
+| `plot_eegnet_calibration_budget.py` | Redraw the EEGNet vs SWLDA figure from saved CSVs |
 | `plot_history_amount.py`, `plot_ea_sensitivity.py` | Redraw notebook 08 / 09 figures from saved results |
 | `plot_filter_site_examples.py` | Duke/ETSU continuous EEG and PSD filter examples; updates notebook 02 |
 | `build_double_blind_review.py`, `score_double_blind_review.py` | Double-blind blink review: anonymous packets and comparison of two independent forms |
@@ -325,6 +384,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | Preprocessing and QC | `preprocessing`, `continuous_qc`, `policy_comparison` |
 | Blink detection and review | `expanded_pilot`, `candidate_review`, `blink_boundaries`, `boundary_review`, `blind_review`, `bounded_prominence`, `plateau_metrics` |
 | SWLDA and evaluation | `swlda`, `feature_variants`, `probability`, `flash_early_stopping` |
+| EEGNet | `eegnet` |
 | Exploratory analyses | `calibration_budget`, `history_amount`, `euclidean_alignment` |
 | Figures | `budget_plot`, `figure_style` |
 
@@ -343,6 +403,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | `swlda_all_studyf.json` | `run_swlda_rejection_experiment.py --config` | `outputs/swlda_all_studyf_v3` |
 | `swlda_all_studyf_blink_sensitivity.json` | `run_swlda_rejection_experiment.py --config` | `outputs/swlda_all_studyf_blink_sensitivity_v1` |
 | `swlda_calibration_budget.json` | `run_swlda_calibration_budget.py` | `outputs/swlda_calibration_budget_train_validation_v1` |
+| `eegnet_calibration_budget.json` | `run_eegnet_calibration_budget.py` | `outputs/eegnet_calibration_budget_v1` |
 | `session_drift_descriptive.json` | `check_session_drift.py` | `outputs/session_drift_descriptive_v1` |
 | `history_amount_exploratory.json` | `run_history_amount_exploratory.py` | `outputs/history_amount_exploratory_v1` |
 | `ea_sensitivity.json` | `run_ea_sensitivity.py` | `outputs/ea_sensitivity_v1` |
@@ -350,7 +411,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 ### Documents
 
 - [`docs/history_amount_exploratory_protocol.md`](docs/history_amount_exploratory_protocol.md), [`docs/ea_sensitivity_protocol.md`](docs/ea_sensitivity_protocol.md), [`docs/blink_sensitivity_protocol.md`](docs/blink_sensitivity_protocol.md): rules fixed before each exploratory or sensitivity run.
-- [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md): EEGNet rules; open items are filled in before the first training run.
+- [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md): EEGNet rules, frozen at `c1f7398` before the first training run.
 - [`docs/blink_detector_freeze.md`](docs/blink_detector_freeze.md): frozen detector version, parameters and development files.
 - [`docs/experiment_log.md`](docs/experiment_log.md): date, commit and Test access of every run.
 - [`docs/reorganization_checklist.md`](docs/reorganization_checklist.md): repository reorganization plan.
