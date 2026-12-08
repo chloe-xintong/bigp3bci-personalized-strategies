@@ -20,6 +20,11 @@
 | 2026-11-26 | 历史数据量（探索性） | `run_history_amount_exploratory.py` | `outputs/history_amount_exploratory_v1` | `03ff479` | 否 |
 | 2026-11-26 | EA 敏感性 | `run_ea_sensitivity.py` | `outputs/ea_sensitivity_v1` | `0ceb52f` | 否 |
 | 2026-11-26 | 跨被试 SWLDA（留一被试，探索性，附加分析） | `run_cross_subject_swlda.py --stage controls`，随后 `--stage cross` | `outputs/cross_subject_swlda_exploratory_v1` | `88dd0e3`（协议预先提交于 `762ea1e`） | 0 次；仅读 Train 缓存，原始 EDF 读取也为 0 |
+| 2026-12-07 | 全部 StudyF 预处理重建（Windows，PhysioNet 重新下载 90 个 Train EDF 并通过 SHA256 校验；上游清单为表头占位，见 `outputs/full_three_session_preprocessing/README_STUB.txt`；总 flash 68,004） | `run_all_studyf_preprocessing.py` | `outputs/studyf_all_preprocessing` | `b89c6db` | 否 |
+| 2026-12-07 | SWLDA 全部 StudyF v3 重建（与 notebook 06 原始结果逐模型一致：142/138/124） | `run_swlda_rejection_experiment.py` | `outputs/swlda_all_studyf_v3` | `59de689` | 否 |
+| 2026-12-07 | SWLDA 校准预算重建（以重建的 v3 为来源；与 notebook 07 原始结果一致：31 个宏平均 AUC、29 个正确字符数、50 个端点 AUC、48 个 log-loss） | `run_swlda_calibration_budget.py` | `outputs/swlda_calibration_budget_train_validation_v1` | `c1f7398` | 否 |
+| 2026-12-08 | EEGNet 校准预算（冻结协议；10 名被试 × 5 个种子 × 7 个方案 = 350 个模型，CPU 单线程；训练/验证 flash 数与 SWLDA 校准预算逐项一致；冒烟测试与全量逐 flash 一致） | `run_eegnet_calibration_budget.py` | `outputs/eegnet_calibration_budget_v1` | `51ab73c` | 否 |
+| 2026-12-07 | 眨眼敏感性（A8、AT） | `run_swlda_rejection_experiment.py` | `outputs/swlda_all_studyf_blink_sensitivity_v1` | `b89c6db` | 否 |
 
 跨被试附加分析：10 名被试全部保留，先重算 30 个仅当前对照，再拟合 40 个跨被试模型。
 对照 AUC、字符准确率及逐 flash 分数与原 notebook 11（现 07）完全一致，最大差为 0。
