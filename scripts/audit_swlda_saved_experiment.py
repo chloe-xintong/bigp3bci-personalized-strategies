@@ -1,4 +1,8 @@
-"""Independently audit saved train-only scaling, coefficients and score masks."""
+"""Independently audit saved train-only scaling, coefficients and score masks.
+
+With --reference, also check that every model in the reference run (e.g. v3 A/B/C)
+is reproduced exactly; feature-variant runs are audited on their own saved features.
+"""
 from pathlib import Path
 import argparse,json,os
 for name in ['OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS']:
@@ -15,9 +19,13 @@ def main():
  out=args.output
  models=pd.read_csv(out/'model_summary.csv')
  scores=pd.read_csv(out/'epoch_scores.csv',low_memory=False)
- with np.load(out/'features_and_membership.npz') as d:x=d['features_uv']
+ with np.load(out/'features_and_membership.npz') as d:base_x=d['features_uv']
+ variant_x={}
+ if (out/'variant_features.npz').exists():
+  with np.load(out/'variant_features.npz') as d:variant_x={k:d[k] for k in d.files}
  rows=[]
  for r in models.itertuples():
+  x=variant_x.get(r.policy,base_x)
   q=scores.loc[scores.model_id.eq(r.model_id)&scores.policy.eq(r.policy)]
   train=q.loc[q.set.eq('train')&q.would_keep]
   a=x[train.feature_row.to_numpy(int)]
@@ -41,7 +49,7 @@ def main():
    rows.append(dict(model_id=r.model_id,policy=r.policy,training_epochs=len(a),n_selected=len(indices),max_final_selected_p=max_p,train_only_scaling_verified=True,saved_scores_verified=True))
  assert scores.loc[~scores.would_keep,'target_score'].isna().all()
  pred=pd.read_csv(out/'character_predictions.csv')
- assert pred.groupby('character_key').policy.nunique().eq(3).all()
+ assert pred.groupby('character_key').policy.nunique().eq(models.policy.nunique()).all()
  assert pred.loc[~pred.output_available,'prediction_available_seconds'].isna().all()
  pd.DataFrame(rows).to_csv(out/'model_training_only_audit.csv',index=False)
  if args.reference:
@@ -60,7 +68,7 @@ def main():
    pd.testing.assert_frame_equal(a,b)
    consistency.append(dict(model_id=r.model_id,policy=r.policy,reference_weights_and_predictions_unchanged=True))
   pd.DataFrame(consistency).to_csv(out/'previous_six_subject_consistency.csv',index=False)
-  print(f'PASS: {len(consistency)} reference models and predictions unchanged after adding subjects')
+  print(f'PASS: {len(consistency)} reference models and predictions reproduced exactly')
  print(f'PASS: {len(rows)} train-only models, original saved scores, final feature significance, missing rejected scores and matched validation characters')
 
 if __name__=='__main__':main()

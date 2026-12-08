@@ -19,3 +19,6 @@
 | 2026-11-26 | Session 漂移描述 | `check_session_drift.py` | `outputs/session_drift_descriptive_v1` | `03ff479` | 否 |
 | 2026-11-26 | 历史数据量（探索性） | `run_history_amount_exploratory.py` | `outputs/history_amount_exploratory_v1` | `03ff479` | 否 |
 | 2026-11-26 | EA 敏感性 | `run_ea_sensitivity.py` | `outputs/ea_sensitivity_v1` | `0ceb52f` | 否 |
+| 2026-12-07 | 全部 StudyF 预处理重建（Windows，PhysioNet 重新下载 90 个 Train EDF 并通过 SHA256 校验；上游清单为表头占位，见 `outputs/full_three_session_preprocessing/README_STUB.txt`；总 flash 68,004） | `run_all_studyf_preprocessing.py` | `outputs/studyf_all_preprocessing` | `b89c6db` | 否 |
+| 2026-12-07 | SWLDA 全部 StudyF v3 重建（与 notebook 06 原始结果逐模型一致：142/138/124） | `run_swlda_rejection_experiment.py` | `outputs/swlda_all_studyf_v3` | `59de689` | 否 |
+| 2026-12-07 | 眨眼敏感性（A8、AT） | `run_swlda_rejection_experiment.py` | `outputs/swlda_all_studyf_blink_sensitivity_v1` | `b89c6db` | 否 |
