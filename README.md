@@ -309,6 +309,11 @@ SWLDA is above ln 2 there, so this mostly reflects calibration that does not tra
 rather than better ranking. Within EEGNet, history + current minus current only is +0.038 / +0.021 /
 +0.012 AUC at k = 3 / 6 / 12, with 8–9 of 10 subjects higher, and every interval includes 0.
 
+![EEGNet vs SWLDA per subject](docs/figures/eegnet_calibration_budget_subjects.png)
+
+*Per-subject validation flash ROC-AUC against k. Gray: current only; blue: history S1+S2 + current.
+Solid: EEGNet mean of 5 seeds (faint dots are single seeds); dashed with open markers: SWLDA; dotted: 0.5.*
+
 Subject notes: F_07's history does not transfer. In 19 of its 20 history + current runs, the inner folds
 select E = 1–4 and validation AUC is 0.49–0.65, below its current-only AUC (0.69–0.72); SWLDA shows
 the same direction. F_06 and F_23 stay weak with both models (AUC 0.51–0.76). Of 1,050 inner folds, 11
@@ -318,7 +323,7 @@ limitation for k = 3 anticipates.
 Checks: training and validation character and flash counts equal the SWLDA run for every subject,
 scheme and k; no fixed validation character entered training or selection; the F_05 seed-0 smoke run
 and the full run give identical flash probabilities. The run took 139 CPU-hours (19 h with 10
-processes). `plot_eegnet_calibration_budget.py` redraws the figure from saved CSVs.
+processes). `plot_eegnet_calibration_budget.py` redraws both figures from saved CSVs.
 
 ### Historical data amount (notebook 08, exploratory)
 
@@ -369,7 +374,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | `audit_history_amount_exploratory.py` | Independent audit of the history-amount analysis, shown in notebook 08 |
 | `audit_studyf_abc_strategies.py` | Independent audit of the v3 A/B/C experiment |
 | `plot_swlda_calibration_budget.py` | Redraw notebook 07 figures (AUC, accuracy, log-loss curves and small multiples) from saved CSVs without refitting |
-| `plot_eegnet_calibration_budget.py` | Redraw the EEGNet vs SWLDA figure from saved CSVs |
+| `plot_eegnet_calibration_budget.py` | Redraw the EEGNet vs SWLDA figures (macro and per subject) from saved CSVs |
 | `plot_history_amount.py`, `plot_ea_sensitivity.py` | Redraw notebook 08 / 09 figures from saved results |
 | `plot_filter_site_examples.py` | Duke/ETSU continuous EEG and PSD filter examples; updates notebook 02 |
 | `build_double_blind_review.py`, `score_double_blind_review.py` | Double-blind blink review: anonymous packets and comparison of two independent forms |
