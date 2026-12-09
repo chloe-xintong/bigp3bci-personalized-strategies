@@ -26,6 +26,7 @@
 | 2026-12-08 | SWLDA 历史数据量重建（以重建的校准预算为来源；与 notebook 08 原始输出一致：宏平均 AUC 与区间、相对仅当前的配对差值、S2−S1 对比、10 名被试 × 27 格 AUC、字符准确率；独立审计 2,550 个模型通过） | `run_history_amount_exploratory.py` | `outputs/history_amount_exploratory_v1` | `ad69a6f` | 否 |
 | 2026-12-08 | EEGNet 校准预算（冻结协议；10 名被试 × 5 个种子 × 7 个方案 = 350 个模型，CPU 单线程；训练/验证 flash 数与 SWLDA 校准预算逐项一致；冒烟测试与全量逐 flash 一致） | `run_eegnet_calibration_budget.py` | `outputs/eegnet_calibration_budget_v1` | `51ab73c` | 否 |
 | 2026-12-07 | 眨眼敏感性（A8、AT） | `run_swlda_rejection_experiment.py` | `outputs/swlda_all_studyf_blink_sensitivity_v1` | `b89c6db` | 否 |
+| 2026-12-09 | EEGNet 历史数据量（探索性；固定 E_k = 78/87/80/84，无内部验证；10 名被试 × 27 格 × 5 个子集 = 1,350 个模型，CPU 单线程，195 CPU 小时；子集、E_k、字符数与验证 flash 逐项核对通过，flash 数与 SWLDA 同子集一致；冒烟测试 27 个模型与全量逐 flash、逐权重一致；会话中断导致的最后 1 个模型单独补跑） | `run_eegnet_history_amount.py` | `outputs/eegnet_history_amount_v1` | `49f2ad4` | 否 |
 
 跨被试附加分析：10 名被试全部保留，先重算 30 个仅当前对照，再拟合 40 个跨被试模型。
 对照 AUC、字符准确率及逐 flash 分数与原 notebook 11（现 07）完全一致，最大差为 0。
