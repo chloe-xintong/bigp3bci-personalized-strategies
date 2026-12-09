@@ -1,0 +1,99 @@
+{
+  "experiment": "eegnet_calibration_budget_a_gpu_v1",
+  "protocol": "docs/at_robustness_protocol.md (frozen at 348953d); EEGNet settings from docs/eegnet_protocol.md (frozen at c1f7398)",
+  "source_experiment": "outputs/swlda_all_studyf_v3",
+  "swlda_comparison": "outputs/swlda_calibration_budget_train_validation_v1",
+  "history_sessions": [
+    "SE001",
+    "SE002"
+  ],
+  "current_session": "SE003",
+  "validation_source": "SE003/Train/last6_characters",
+  "policy": "A",
+  "schemes": {
+    "current_only": [
+      3,
+      6,
+      12
+    ],
+    "history_plus_current": [
+      0,
+      3,
+      6,
+      12
+    ]
+  },
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "input": {
+    "channels": "All 16 predefined channels in preprocessing order",
+    "samples": 205,
+    "sampling_hz": 256,
+    "unit_before_standardization": "microvolt",
+    "standardization": "Per-channel mean and SD over all samples of the model's retained training epochs (inner fold: its two training folds); applied unchanged to held-out and validation epochs"
+  },
+  "architecture": {
+    "name": "EEGNet-8,2",
+    "F1": 8,
+    "D": 2,
+    "F2": 16,
+    "temporal_kernel": 128,
+    "separable_kernel": 32,
+    "pool1": 4,
+    "pool2": 8,
+    "dropout": 0.5,
+    "depthwise_max_norm": 1.0,
+    "dense_max_norm": 0.25,
+    "batchnorm_momentum": 0.01,
+    "batchnorm_eps": 0.001,
+    "batchnorm_note": "Keras defaults of the original EEGNet (momentum 0.99 in Keras convention)",
+    "output": "softmax target-class probability is the flash score"
+  },
+  "optimizer": {
+    "name": "Adam",
+    "learning_rate": 0.001,
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "weight_decay": 0.0,
+    "batch_size": 64,
+    "shuffle_each_epoch": true,
+    "drop_last": true,
+    "loss": "class-weighted cross-entropy; weights from bigp3bci_probability.binary_class_weights on the training labels"
+  },
+  "stopping": {
+    "inner_folds": 3,
+    "fold_rule": "within each Session, the i-th training character in acquisition order (0-based) goes to fold i mod 3",
+    "max_epochs": 300,
+    "patience": 30,
+    "min_delta": 0.0,
+    "monitor": "FlashLogLossEarlyStopping on the held-out fold's retained flashes",
+    "epoch_count": "E = median of the three folds' best epochs; final model trains E epochs on all training characters and keeps the last weights"
+  },
+  "determinism": {
+    "device": "cuda",
+    "torch_num_threads": 1,
+    "deterministic_algorithms": true,
+    "cublas_workspace_config": ":4096:8",
+    "cudnn_benchmark": false,
+    "note": "Network initialised on the CPU from the seed, then moved to the GPU; batch order from a seeded CPU generator; dropout uses the CUDA RNG"
+  },
+  "metrics": {
+    "primary": "validation flash ROC-AUC per model, mean over 5 seeds within subject, then macro over subjects",
+    "additional": "class-balanced flash log-loss of the softmax probabilities on scored validation flashes",
+    "secondary": "character accuracy (6 validation characters per subject); descriptive only, never used for selection"
+  },
+  "statistics": {
+    "bootstrap": "subject",
+    "replicates": 10000,
+    "seed": 20261126,
+    "interval": "percentile 95%"
+  },
+  "test_policy": "Train EDFs only; no Test split folder is opened"
+}

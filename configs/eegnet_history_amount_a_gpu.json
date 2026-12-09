@@ -1,0 +1,50 @@
+{
+  "experiment": "eegnet_history_amount_a_gpu_v1",
+  "protocol": "docs/at_robustness_protocol.md (frozen at 348953d)",
+  "source_experiment": "outputs/swlda_all_studyf_v3",
+  "main_eegnet_experiment": "outputs/eegnet_calibration_budget_a_gpu_v1",
+  "subset_plan_experiment": "outputs/history_amount_exploratory_v1",
+  "history_sessions": [
+    "SE001",
+    "SE002"
+  ],
+  "current_session": "SE003",
+  "validation_source": "SE003/Train/last6_characters",
+  "policy": "A",
+  "history_file_counts": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "k_values": [
+    0,
+    3,
+    6,
+    12
+  ],
+  "characters_per_history_file": 6,
+  "undefined": "H=0, k=0 has no training data and no model",
+  "fixed_epochs": null,
+  "fixed_epochs_rule": "Median over the 50 history_plus_current models of this condition's main run (outputs/eegnet_calibration_budget_a_gpu_v1) at the same k, rounded half up; set after that run finishes and before any training here, and recorded in the protocol's revision log",
+  "network_seed": "Equal to the subset-plan seed s (0-4); one model per (subject, H, s, k)",
+  "training": "No inner validation and no early stopping: train E_k epochs on all training characters, keep the last weights, evaluate the fixed validation characters once",
+  "architecture_and_optimizer": "Identical to configs/eegnet_calibration_budget_a_gpu.json (checked at start)",
+  "summary": {
+    "within_subject": "Mean over the five (subset, seed) models per (H, k), then macro mean over subjects",
+    "history_vs_current": "Within EEGNet: H minus H=0 at the same k (k > 0)",
+    "swlda_comparison": "Paired with SWLDA on the same five subsets (subset_results.csv of the subset-plan experiment, repeats kept); SWLDA's all-subset mean reported alongside"
+  },
+  "statistics": {
+    "bootstrap": "subject",
+    "replicates": 10000,
+    "seed": 20261126,
+    "interval": "percentile 95%"
+  },
+  "scope": "Exploratory, Train validation only; character accuracy descriptive only",
+  "test_policy": "Train EDFs only; no Test split folder is opened",
+  "swlda_comparison_experiment": "outputs/history_amount_exploratory_v1"
+}
