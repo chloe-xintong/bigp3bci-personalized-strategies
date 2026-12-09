@@ -24,6 +24,7 @@ Validation accuracy: A 78.9%, B 76.7%, C 68.9% (180 characters).*
 | Euclidean alignment | [09](notebooks/09_ea_sensitivity.ipynb) | Macro B−A +0.001 / +0.005 / +0.007 at k=3/6/12, all intervals include 0; F_07 +0.04 to +0.07 (exploratory) |
 | Blink sensitivity | — | Character accuracy A 78.9%, A8 (8 channels) 80.6%, AT (tanh soft clip) 79.4%; F_05 stays at 18/18, so A's accuracy is mainly P300 (see [protocol](docs/blink_sensitivity_protocol.md)) |
 | EEGNet calibration budget | — | EEGNet above SWLDA at every budget: +0.052 at current-only k=3 (0.801 vs 0.749), +0.026 at history + current k=12 (0.857 vs 0.832); all subject-bootstrap intervals exclude 0 (see [protocol](docs/eegnet_protocol.md)) |
+| EEGNet historical data amount | — | EEGNet above SWLDA on the same subsets in all 27 H × k cells (+0.022 to +0.052); six history files add +0.054 at k=3 and +0.012 at k=12; EEGNet keeps gaining beyond three files at k ≤ 6 (exploratory) |
 
 ## Repository layout
 
@@ -144,6 +145,11 @@ python scripts/summarize_blink_label_association.py
 python scripts/run_eegnet_calibration_budget.py --subjects F_03     # one process per subject, same --output
 python scripts/run_eegnet_calibration_budget.py --subjects F_05 --seeds 0 --output outputs/<smoke-name>   # quick check
 python scripts/plot_eegnet_calibration_budget.py
+
+# EEGNet historical data amount (fixed E_k from the main run; about 195 CPU-hours)
+python scripts/run_eegnet_history_amount.py --subjects F_03 --seeds 0   # one process per (subject, seed), same --output
+python scripts/run_eegnet_history_amount.py                             # after all jobs exist: writes the summary
+python scripts/plot_eegnet_history_amount.py
 ```
 
 Rebuild a report with its `build_*_notebook.py` script, then execute it with the `bigp3bci` kernel.
@@ -337,6 +343,102 @@ current only and pure-S2 minus pure-S1 contrasts at H = 1–3. `eegnet_subset_pl
 subsets per H for EEGNet. Runs resume from checkpointed models when configuration and inputs are
 unchanged.
 
+### EEGNet historical data amount (exploratory)
+
+![EEGNet vs SWLDA by historical data amount](docs/figures/eegnet_history_amount_auc.png)
+
+*Top: macro-mean validation flash ROC-AUC over 10 subjects against historical characters, one panel per
+k; EEGNet solid, SWLDA dashed, on the same subsets. Bottom: EEGNet − SWLDA with its subject-bootstrap 95%
+interval.*
+
+EEGNet-8,2 is refitted on the five seeded subsets per H from `eegnet_subset_plan.csv` (H = 0–6 files,
+k ∈ {0, 3, 6, 12}, H = 0 with k = 0 undefined; the network seed equals the plan seed): 1,350 models.
+Everything else follows the [EEGNet protocol](docs/eegnet_protocol.md) except the epoch count. To keep the
+cost down, there is no inner validation: each model trains a fixed E_k = 78 / 87 / 80 / 84 epochs for
+k = 0 / 3 / 6 / 12. E_k is the median of the 50 history + current epoch counts of the main run, rounded
+half up. It was fixed in the protocol before any training here and comes only from inner folds on
+calibration data. Validation is the same last six SE003 Train characters, evaluated once. SWLDA values
+are the notebook 08 models for the same subsets. Implementation:
+`scripts/run_eegnet_history_amount.py`, `configs/eegnet_history_amount.json`.
+
+Results (2026-12-09, `outputs/eegnet_history_amount_v1`, code `49f2ad4`). Macro validation flash
+ROC-AUC (SWLDA → EEGNet) at the smallest and largest H, the EEGNet − SWLDA range over all H, and the
+EEGNet gain from six history files (H = 6 minus H = 0, subject-bootstrap 95% interval). Correct
+validation characters out of 60 are in brackets (EEGNet: mean over subsets):
+
+| k | Smallest H | H = 6 | EEGNet − SWLDA over H | Subjects higher | EEGNet H6 − H0 |
+|---|---|---|---|---|---|
+| 0 | H = 1: 0.760 → 0.781 [39.4 → 41.0] | 0.809 → 0.840 [46 → 50.2] | +0.022 to +0.031 | 8–10/10 | — |
+| 3 | H = 0: 0.749 → 0.800 [39 → 45.8] | 0.823 → 0.854 [48 → 52.2] | +0.024 to +0.052 | 8–9/10 | +0.054 [0.027, 0.081], 9/10 |
+| 6 | H = 0: 0.795 → 0.831 [42 → 50.4] | 0.822 → 0.858 [48 → 52.6] | +0.025 to +0.036 | 9–10/10 | +0.027 [0.010, 0.044], 9/10 |
+| 12 | H = 0: 0.820 → 0.856 [46 → 51.4] | 0.832 → 0.868 [49 → 54.4] | +0.028 to +0.037 | 9–10/10 | +0.012 [−0.000, 0.026], 6/10 |
+
+EEGNet is above SWLDA in all 27 cells, and every interval for the difference excludes 0. History helps
+most when current data is scarce. With six files and no current characters (k = 0), EEGNet reaches
+0.840, between current-only k = 6 (0.831) and k = 12 (0.856). From H = 3 to H = 6, EEGNet gains +0.021 /
++0.016 / +0.009 / +0.004 at k = 0 / 3 / 6 / 12, and SWLDA gains +0.014 / +0.012 / +0.001 / +0.001.
+EEGNet therefore keeps benefiting from more history for longer. At k = 12 history adds little, and F_21 and F_25 drop
+slightly (0.948 → 0.939 and 0.853 → 0.840). Character accuracy is secondary and descriptive. These are
+exploratory comparisons over 27 cells, with no correction for multiple comparisons.
+
+![EEGNet vs SWLDA per subject by historical data amount](docs/figures/eegnet_history_amount_subjects.png)
+
+*Per-subject validation flash ROC-AUC against historical characters for k = 3 and k = 12. Solid: EEGNet;
+dashed with open markers: SWLDA; each point is the mean of five seeded subsets (one model each);
+dotted: 0.5.*
+
+Subject notes: F_05 and F_08 sit near 0.99 throughout. F_06 stays at 0.53–0.64 and F_23 gains most
+(k = 3: 0.578 → 0.724). For F_07, history again does not transfer: at k = 3, one file lowers EEGNet from
+0.707 to 0.647, and H = 6 is still below H = 0 (0.685); SWLDA falls from 0.637 to 0.546.
+
+#### Fixed epochs vs inner validation (post hoc, descriptive)
+
+![EEGNet epoch rule: fixed E_k vs inner validation](docs/figures/eegnet_fixed_vs_inner_epochs.png)
+
+*Left: macro AUC of the seven main-run cells under each epoch rule (open: inner-validation E from the main
+run; filled: fixed E_k from this run). Right: one point per model, the AUC difference against the epoch
+count that inner validation chose; the gray band marks E_k.*
+
+The H = 0 and H = 6 cells repeat the main run's current-only and history + current models with the same
+training data, validation flashes and seeds. Only the epoch rule differs, so the 350 models pair one to
+one. With fixed E_k, macro AUC is higher by +0.010 to +0.017 in six of seven cells (current-only
+k = 3: −0.001).
+
+The difference comes from models where inner validation stopped well before E_k (right panel). Models
+whose chosen E is within ±10 of E_k differ by only +0.0003. The 97 models with at least 30 fewer epochs
+than E_k gain +0.040 on average. Two sources make up almost all of the gap:
+
+- **F_07, history + current.** In 19 of its 20 runs the inner folds chose E = 1–4 (see the subject notes
+  of the main run). Trained for E_k epochs instead, F_07 gains +0.10 to +0.17 AUC per cell. Without F_07,
+  the history + current gap is −0.001 to +0.003. F_07's history still does not help with E_k (H = 6 stays
+  below H = 0 at k = 3 and k = 12), but the large drop seen in the main run came mostly from this
+  early stop.
+- **Current only, k = 6 and 12.** 31 runs stopped at E < 40, all from the four weaker subjects (F_06,
+  F_07, F_23, F_25). F_06,
+  F_23 and F_25 gain +0.017 to +0.048, and the other seven subjects stay within ±0.013 (F_07 up to
+  +0.021). Without F_07 the gap is still +0.009 and +0.011.
+
+The single large loss is F_23 current-only k = 3, seed 3: inner validation chose E = 1, which did
+0.063 better there than E_k.
+
+One reading: with only a few characters per inner fold, the validation log-loss is noisy and can reach
+its best value early. For F_07, the folds also mix sessions that disagree with each other. A single
+median epoch count avoids these early stops but cannot adapt to the subject. This was observed after the
+run, so it changes no rule. The main protocol, and the AT analysis planned next, keep inner validation.
+The main-run EEGNet results should be read as somewhat conservative.
+
+Checks (independent audit): all 1,350 jobs have their model, flash and history files. For every job:
+- the subset and history files match the plan;
+- E equals E_k and the training character count is 6H + k;
+- no validation character was used in training;
+- the 756 validation flashes and labels equal the SWLDA validation manifest;
+- the training and scored flash counts equal the notebook 08 SWLDA model for the same subset.
+
+Macro means and paired differences recomputed from the job files match the summary to 1e-16. The F_05
+seed-0 smoke run (27 models) and the full run give identical flash probabilities and weights. The run
+took 195 CPU-hours (about 8.5 h with 24–25 processes); the one job cut off when the launcher's session
+ended was rerun alone.
+
 ### Euclidean alignment sensitivity (notebook 09, exploratory)
 
 ![EA condition AUC](docs/figures/ea_condition_auc.png)
@@ -375,6 +477,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | `audit_studyf_abc_strategies.py` | Independent audit of the v3 A/B/C experiment |
 | `plot_swlda_calibration_budget.py` | Redraw notebook 07 figures (AUC, accuracy, log-loss curves and small multiples) from saved CSVs without refitting |
 | `plot_eegnet_calibration_budget.py` | Redraw the EEGNet vs SWLDA figures (macro and per subject) from saved CSVs |
+| `plot_eegnet_history_amount.py` | Redraw the EEGNet vs SWLDA historical-amount figures (macro and per subject) and the fixed-vs-inner epoch comparison from saved CSVs |
 | `plot_history_amount.py`, `plot_ea_sensitivity.py` | Redraw notebook 08 / 09 figures from saved results |
 | `plot_filter_site_examples.py` | Duke/ETSU continuous EEG and PSD filter examples; updates notebook 02 |
 | `build_double_blind_review.py`, `score_double_blind_review.py` | Double-blind blink review: anonymous packets and comparison of two independent forms |
@@ -409,6 +512,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | `swlda_all_studyf_blink_sensitivity.json` | `run_swlda_rejection_experiment.py --config` | `outputs/swlda_all_studyf_blink_sensitivity_v1` |
 | `swlda_calibration_budget.json` | `run_swlda_calibration_budget.py` | `outputs/swlda_calibration_budget_train_validation_v1` |
 | `eegnet_calibration_budget.json` | `run_eegnet_calibration_budget.py` | `outputs/eegnet_calibration_budget_v1` |
+| `eegnet_history_amount.json` | `run_eegnet_history_amount.py` | `outputs/eegnet_history_amount_v1` |
 | `session_drift_descriptive.json` | `check_session_drift.py` | `outputs/session_drift_descriptive_v1` |
 | `history_amount_exploratory.json` | `run_history_amount_exploratory.py` | `outputs/history_amount_exploratory_v1` |
 | `ea_sensitivity.json` | `run_ea_sensitivity.py` | `outputs/ea_sensitivity_v1` |
