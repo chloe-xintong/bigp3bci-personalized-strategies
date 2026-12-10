@@ -5,7 +5,8 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
-from bigp3bci_data_policy import require_train_edf,require_train_record
+from bigp3bci_data_policy import (require_train_edf,require_train_record,require_test_edf,require_test_record,
+                                  test_edf_paths as list_test_edfs,TEST_EVALUATION_SCRIPT)
 
 DATA=Path('data/raw/bigP3BCI-data/StudyF/F_03/SE001')
 # Lines that mention a Test-split name without reading Test data.
@@ -39,6 +40,44 @@ class DataPolicyTests(unittest.TestCase):
                 if LITERAL.search(line) and not any(relative==f and marker in line for f,marker in ALLOWED):
                     hits.append(f'{relative}:{number}: {line.strip()[:100]}')
         self.assertEqual(hits,[],'Read data through bigp3bci_data_policy; Test-split paths found:\n'+'\n'.join(hits))
+
+    # --- final Test evaluation (docs/test_evaluation_plan.md) ---------------------------------
+
+    def test_final_evaluation_accepts_only_se003_static_and_dyn_with_confirmation(self):
+        se003=Path('data/raw/bigP3BCI-data/StudyF/F_03/SE003')
+        static=se003/'Test'/'Static'/'F_03_SE003_Test01.edf'
+        dyn=se003/'Test'/'Dyn'/'F_03_SE003_Test01.edf'
+        self.assertEqual(require_test_edf(static,'static',confirm=True),static)
+        self.assertEqual(require_test_edf(dyn,'dyn',confirm=True),dyn)
+        self.assertEqual(require_test_record({'source_edf':str(static)},'static',confirm=True),static)
+        for confirm in [False,None,'yes',1]:
+            with self.subTest(confirm=confirm),self.assertRaises(PermissionError):
+                require_test_edf(static,'static',confirm=confirm)
+
+    def test_final_evaluation_refuses_other_data(self):
+        se003=Path('data/raw/bigP3BCI-data/StudyF/F_03/SE003')
+        refused=[(se003/'Test'/'DynBigram'/'x.edf','dyn'),                 # DynBigram is never read
+                 (se003/'Test'/'Static'/'x.edf','dyn'),                    # condition must match the folder
+                 (se003/'Test'/'Dyn'/'x.edf','static'),
+                 (DATA/'Test'/'Static'/'x.edf','static'),                  # SE001 Test is out of scope
+                 (se003/'Train'/'CBCol'/'x.edf','static'),                 # Train is not a Test EDF
+                 (se003/'Test'/'Static'/'x.txt','static'),
+                 (Path('x.edf'),'static')]
+        for path,condition in refused:
+            with self.subTest(path=str(path),condition=condition),self.assertRaises(ValueError):
+                require_test_edf(path,condition,confirm=True)
+        with self.assertRaises(ValueError):require_test_edf(se003/'Test'/'DynBigram'/'x.edf','dynbigram',confirm=True)
+        with self.assertRaises(PermissionError):list_test_edfs('data','F_03','SE003','static')
+        with self.assertRaises(ValueError):list_test_edfs('data','F_03','SE001','static',confirm=True)
+
+    def test_only_the_final_evaluation_script_reaches_test_data(self):
+        names=re.compile(r'\b(require_test_edf|require_test_record|test_edf_paths)\b')
+        users=set()
+        for path in sorted([*ROOT.glob('scripts/*.py'),*ROOT.glob('src/*.py')]):
+            relative=path.relative_to(ROOT).as_posix()
+            if relative=='src/bigp3bci_data_policy.py':continue
+            if names.search(path.read_text(encoding='utf-8-sig')):users.add(relative)
+        self.assertEqual(users,{TEST_EVALUATION_SCRIPT})
 
 
 if __name__=='__main__':unittest.main()

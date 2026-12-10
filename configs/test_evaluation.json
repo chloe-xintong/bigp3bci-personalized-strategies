@@ -1,0 +1,56 @@
+{
+  "experiment": "test_evaluation_v1",
+  "plan": "docs/test_evaluation_plan.md",
+  "status": "frozen 2026-12-10, committed together with the plan; the inventory is added in a later commit",
+  "data_root": "data/raw/bigP3BCI-data/StudyF",
+  "subjects": ["F_03", "F_05", "F_06", "F_07", "F_08", "F_20", "F_21", "F_23", "F_24", "F_25"],
+  "session": "SE003",
+  "conditions": {"primary": "static", "check": "dyn"},
+  "not_used": "DynBigram; SE001 and SE002 Test",
+  "sites": {"F_03": "ETSU", "F_05": "Duke", "F_06": "Duke", "F_07": "Duke", "F_08": "Duke",
+            "F_20": "ETSU", "F_21": "ETSU", "F_23": "ETSU", "F_24": "ETSU", "F_25": "ETSU"},
+  "preprocessing_config": "configs/expanded_pilot.json",
+  "policy_config": "configs/three_policy_comparison.json",
+  "policy_strategies": {"A": "faults_only", "B": "ptp_150uv_sensitivity", "C": "blink_overlap"},
+  "families": {
+    "swlda_a": {"kind": "swlda_budget", "models": "outputs/swlda_calibration_budget_train_validation_v1",
+                "calibrators": "weighted_logloss/calibrators", "tolerance": "swlda"},
+    "swlda_at": {"kind": "swlda_budget", "models": "outputs/at_swlda_calibration_budget_v1",
+                 "soft_clip": true, "tolerance": "swlda"},
+    "eegnet_a": {"kind": "eegnet", "models": "outputs/eegnet_calibration_budget_v1",
+                 "seeds": [0, 1, 2, 3, 4], "device": "cpu", "tolerance": "eegnet"},
+    "eegnet_a_gpu": {"kind": "eegnet", "models": "outputs/eegnet_calibration_budget_a_gpu_v1",
+                     "seeds": [0, 1, 2, 3, 4], "device": "cuda", "tolerance": "eegnet"},
+    "eegnet_at_gpu": {"kind": "eegnet", "models": "outputs/eegnet_calibration_budget_at_gpu_v1",
+                      "seeds": [0, 1, 2, 3, 4], "device": "cuda", "tolerance": "eegnet"},
+    "v3_A": {"kind": "v3", "models": "outputs/swlda_all_studyf_v3", "policy": "A", "tolerance": "swlda"},
+    "v3_B": {"kind": "v3", "models": "outputs/swlda_all_studyf_v3", "policy": "B", "tolerance": "swlda"},
+    "v3_C": {"kind": "v3", "models": "outputs/swlda_all_studyf_v3", "policy": "C", "tolerance": "swlda"},
+    "v3_A8": {"kind": "v3", "models": "outputs/swlda_all_studyf_blink_sensitivity_v1", "policy": "A8",
+              "base_policy": "A", "tolerance": "swlda"}
+  },
+  "reconstruction_tolerance": {
+    "swlda": 1e-6,
+    "eegnet": 1e-6,
+    "note": "max |recomputed - saved| over a model's Train validation flashes, with each model scored on the device it was trained on. A first check (outputs/test_evaluation_reconstruction_v1) scored GPU-trained EEGNet on CPU and failed with differences up to 8.1e-4; it is kept as a record."
+  },
+  "inference_device": "each model on the device it was trained on: SWLDA, v3 and EEGNet A on CPU; EEGNet A-GPU and AT-GPU on CUDA (deterministic settings of the training runs)",
+  "environment": "bigp3bci-gpu (torch 2.15.0+cu132); reproduces both CPU- and GPU-trained models exactly",
+  "statistics": {"replicates": 10000, "seed": 20261126, "interval": "percentile 95%, subject bootstrap, fresh generator per comparison"},
+  "train_reference": {
+    "intervals": "outputs/at_robustness_summary_v1/verdicts.csv",
+    "note": "C1 and C2 budget rows: a_* intervals for T1/T2 (policy A), at_* intervals for T3 (AT)"
+  },
+  "v_comparisons": [
+    ["V1", "v3_A", "v3_B", "outputs/swlda_all_studyf_v3/paired_strategy_summary.csv"],
+    ["V1", "v3_A", "v3_C", "outputs/swlda_all_studyf_v3/paired_strategy_summary.csv"],
+    ["V1", "v3_B", "v3_C", "outputs/swlda_all_studyf_v3/paired_strategy_summary.csv"],
+    ["V2", "v3_A", "v3_A8", "outputs/swlda_all_studyf_blink_sensitivity_v1/paired_strategy_summary.csv"]
+  ],
+  "outputs": {
+    "reconstruction": "outputs/test_evaluation_reconstruction_v2",
+    "model_manifest": "configs/test_evaluation_models.csv",
+    "inventory": "configs/test_evaluation_inventory.csv",
+    "test": "outputs/test_evaluation_v1"
+  }
+}
