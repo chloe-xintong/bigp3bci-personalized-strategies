@@ -36,6 +36,7 @@
 | 2026-12-10 | AT 稳健性 汇总：C1–C5 配对比较与 C1/C2/C3 判定（只读已保存的实验 1–4 与 A 输出，不读 EEG；与各运行脚本保存的配对差值逐项一致；结果见 docs/at_robustness_results.md） | `summarize_at_robustness.py` | `outputs/at_robustness_summary_v1` | 与本行同一提交（运行时脚本未提交） | 否 |
 | 2026-12-10 | Test 评估 重建核对 v1（只用 Train：重建 1,230 个已保存模型并给其 Train 验证 flash 重新打分，全部在 CPU 上推断；CPU 训练的 605 个模型差为 0，GPU 训练的 EEGNet 差最大 8.1e-4，超过预设 1e-4，未通过；未写模型清单，保留作记录） | `run_test_evaluation.py check` | `outputs/test_evaluation_reconstruction_v1` | 与本行同一提交（运行时脚本未提交） | 否 |
 | 2026-12-10 | Test 评估 重建核对 v2（只用 Train；每个模型在训练设备上推断，`bigp3bci-gpu` 环境，容差统一 1e-6；1,230/1,230 通过，最大差 1.1e-16；写出 `configs/test_evaluation_models.csv`，2,354 个文件的 SHA-256） | `run_test_evaluation.py check` | `outputs/test_evaluation_reconstruction_v2` | 与本行同一提交（运行时脚本未提交） | 否 |
+| 2026-12-10 | Test 评估 第 0 步盘点（先从 PhysioNet bigP3BCI 1.0.0 下载 10 名被试 SE003 Test/Static 与 Test/Dyn 共 40 个 EDF，SHA-256 与 PhysioNet 公布值全部一致；本地 90 个 Train EDF 也与该版本一致。盘点只读文件名、SHA-256 和 5 个状态通道，不解码 EEG；Static 每人 12 个字符，F_21 Static_Test01 有 1 个字符只有 36 个 flash；Dyn 每人 12 个字符。下载前的一次盘点因本地无 Test 文件而全为 0，已移到 `outputs/test_evaluation_inventory_empty_before_download.csv`） | `run_test_evaluation.py inventory` | `configs/test_evaluation_inventory.csv` | 与本行同一提交 | 是，仅文件名、SHA-256 和状态通道 |
 
 跨被试附加分析：10 名被试全部保留，先重算 30 个仅当前对照，再拟合 40 个跨被试模型。
 对照 AUC、字符准确率及逐 flash 分数与原 notebook 11（现 07）完全一致，最大差为 0。
