@@ -6,7 +6,7 @@ classifier. The analyses ask how epoch rejection, current-session calibration da
 sessions affect decoding, as groundwork for personalized models, and compare SWLDA with EEGNet-8,2
 under a frozen protocol.
 
-All analyses use Train EDFs; the Test split is held out (see [Test-set policy](#test-set-policy)).
+All analyses use Train EDFs. The Test split was held out and read once, for the final evaluation ([results](docs/test_evaluation_results.md); see [Test-set policy](#test-set-policy)).
 
 ![Character accuracy by rejection strategy](docs/figures/character_accuracy_by_strategy.png)
 
@@ -26,6 +26,7 @@ Validation accuracy: A 78.9%, B 76.7%, C 68.9% (180 characters).*
 | EEGNet calibration budget | — | EEGNet above SWLDA at every budget: +0.052 at current-only k=3 (0.801 vs 0.749), +0.026 at history + current k=12 (0.857 vs 0.832); all subject-bootstrap intervals exclude 0 (see [protocol](docs/eegnet_protocol.md)) |
 | EEGNet historical data amount | — | EEGNet above SWLDA on the same subsets in all 27 H × k cells (+0.022 to +0.052); six history files add +0.054 at k=3 and +0.012 at k=12; EEGNet keeps gaining beyond three files at k ≤ 6 (exploratory) |
 | AT robustness (secondary) | — | With tanh soft clipping, EEGNet stays above SWLDA in all 7 budget and 27 history cells; history + current − current only holds for SWLDA at k=3 and weakens at k=6 (interval includes 0); AT moves cell AUCs by at most 0.005 (see [results](docs/at_robustness_results.md)) |
+| Test evaluation (SE003, run once) | — | Saved models scored on Test/Static (primary, previously seen) and Test/Dyn (blind check): EEGNet > SWLDA replicates in 13 of 14 Static cells (A and AT), with none reversed; history + current − current only replicates for SWLDA at k=3 and k=6; v3 C below A and B replicates (character accuracy A 78.2%, B 74.8%, C 63.9%); Test AUC about 0.02 below validation (see [results](docs/test_evaluation_results.md)) |
 
 ## Repository layout
 
@@ -83,6 +84,11 @@ folder. Two earlier exceptions are recorded in [`docs/experiment_log.md`](docs/e
 raw-data inspection (notebook 01) read Test EDF headers and state channels to count characters, and a
 Static experiment read Test/Static data; its outputs were deleted. The history-amount and EA analyses
 were run after those results had been seen and are labelled exploratory.
+
+The final evaluation followed [`docs/test_evaluation_plan.md`](docs/test_evaluation_plan.md), frozen at `f370b56` before
+any Test EEG was read. Only `scripts/run_test_evaluation.py` may read Test, limited to SE003 Static and Dyn
+and only with `--confirm-test-read`. It ran once (2026-12-10, `outputs/test_evaluation_v1`); results are
+in [`docs/test_evaluation_results.md`](docs/test_evaluation_results.md).
 
 ## Notebooks
 
@@ -579,6 +585,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 - [`docs/history_amount_exploratory_protocol.md`](docs/history_amount_exploratory_protocol.md), [`docs/ea_sensitivity_protocol.md`](docs/ea_sensitivity_protocol.md), [`docs/blink_sensitivity_protocol.md`](docs/blink_sensitivity_protocol.md): rules fixed before each exploratory or sensitivity run.
 - [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md): EEGNet rules, frozen at `c1f7398` before the first training run.
 - [`docs/at_robustness_protocol.md`](docs/at_robustness_protocol.md), [`docs/at_robustness_results.md`](docs/at_robustness_results.md): AT robustness rules (frozen at `348953d`, E_k added at `b630f75`) and results.
+- [`docs/test_evaluation_plan.md`](docs/test_evaluation_plan.md), [`docs/test_evaluation_results.md`](docs/test_evaluation_results.md): Test evaluation plan (frozen at `f370b56`) and results of the single run.
 - [`docs/blink_detector_freeze.md`](docs/blink_detector_freeze.md): frozen detector version, parameters and development files.
 - [`docs/experiment_log.md`](docs/experiment_log.md): date, commit and Test access of every run.
 - [`docs/reorganization_checklist.md`](docs/reorganization_checklist.md): repository reorganization plan.
