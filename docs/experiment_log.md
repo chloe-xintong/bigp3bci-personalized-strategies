@@ -31,6 +31,9 @@
 | 2026-12-09 | AT 稳健性 实验 2：SWLDA 历史数据量（AT；docs/at_robustness_protocol.md；10 名被试 × 256 个组合/预算，2,550 个模型，CPU，5 个进程按被试并行后单独汇总；子集、训练字符、flash 数与 A 逐项一致；70 项与实验 1 的端点核对通过） | `run_history_amount_exploratory.py` | `outputs/at_swlda_history_amount_v1` | `af28780` | 否 |
 | 2026-12-09 | AT 稳健性 实验 3a：EEGNet 校准预算 A-GPU（A 规则不变，仅换到 GPU，RTX 4070，确定性设置；7 格 × 10 名被试 × 5 个种子 = 350 个模型，4 个进程按被试并行（与 3b 共用 GPU），8.7 GPU 小时；训练字符、训练 epoch 与验证 flash 数与 CPU 版逐项一致；与 CPU 版 A 的逐被试 AUC 平均差在各格绝对值均不超过 0.005，95% 区间都包含 0；E_k = 74/79/73/83） | `run_eegnet_calibration_budget.py` | `outputs/eegnet_calibration_budget_a_gpu_v1` | `af28780` | 否 |
 | 2026-12-09 | AT 稳健性 实验 3b：EEGNet 校准预算 AT-GPU（AT，tanh 软限幅后再标准化，m、c 只用各模型及各内部折的训练 epoch 估计；docs/at_robustness_protocol.md；350 个模型，GPU，与 3a 同时运行，8.8 GPU 小时；训练字符与 flash 数与 A 逐项一致；与 SWLDA 的比较使用实验 1 的 AT 输出；E_k = 82/76/69/77） | `run_eegnet_calibration_budget.py` | `outputs/eegnet_calibration_budget_at_gpu_v1` | `af28780` | 否 |
+| 2026-12-10 | AT 稳健性 实验 4a：EEGNet 历史数据量 A-GPU（A 规则，固定 E_k = 74/79/73/83，来自实验 3a，无内部验证；10 名被试 × 27 格 × 5 个子集 = 1,350 个模型，GPU，4 个进程按被试并行（与 4b 共用 GPU），8.1 GPU 小时；子集、训练字符、训练 epoch 与验证 flash 数与 CPU 版逐项一致；与 CPU 版的逐被试 AUC 平均差在各格绝对值均不超过 0.0032） | `run_eegnet_history_amount.py` | `outputs/eegnet_history_amount_a_gpu_v1` | `b630f75` | 否 |
+| 2026-12-10 | AT 稳健性 实验 4b：EEGNet 历史数据量 AT-GPU（AT，固定 E_k = 82/76/69/77，来自实验 3b；1,350 个模型，GPU，与 4a 同时运行，8.1 GPU 小时；子集、训练字符与 flash 数与 A 逐项一致；SWLDA 同子集对照使用实验 2 的 AT 输出） | `run_eegnet_history_amount.py` | `outputs/eegnet_history_amount_at_gpu_v1` | `b630f75` | 否 |
+| 2026-12-10 | AT 稳健性 汇总：C1–C5 配对比较与 C1/C2/C3 判定（只读已保存的实验 1–4 与 A 输出，不读 EEG；与各运行脚本保存的配对差值逐项一致；结果见 docs/at_robustness_results.md） | `summarize_at_robustness.py` | `outputs/at_robustness_summary_v1` | 与本行同一提交（运行时脚本未提交） | 否 |
 
 跨被试附加分析：10 名被试全部保留，先重算 30 个仅当前对照，再拟合 40 个跨被试模型。
 对照 AUC、字符准确率及逐 flash 分数与原 notebook 11（现 07）完全一致，最大差为 0。

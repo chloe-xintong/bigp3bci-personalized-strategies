@@ -25,6 +25,7 @@ Validation accuracy: A 78.9%, B 76.7%, C 68.9% (180 characters).*
 | Blink sensitivity | — | Character accuracy A 78.9%, A8 (8 channels) 80.6%, AT (tanh soft clip) 79.4%; F_05 stays at 18/18, so A's accuracy is mainly P300 (see [protocol](docs/blink_sensitivity_protocol.md)) |
 | EEGNet calibration budget | — | EEGNet above SWLDA at every budget: +0.052 at current-only k=3 (0.801 vs 0.749), +0.026 at history + current k=12 (0.857 vs 0.832); all subject-bootstrap intervals exclude 0 (see [protocol](docs/eegnet_protocol.md)) |
 | EEGNet historical data amount | — | EEGNet above SWLDA on the same subsets in all 27 H × k cells (+0.022 to +0.052); six history files add +0.054 at k=3 and +0.012 at k=12; EEGNet keeps gaining beyond three files at k ≤ 6 (exploratory) |
+| AT robustness (secondary) | — | With tanh soft clipping, EEGNet stays above SWLDA in all 7 budget and 27 history cells; history + current − current only holds for SWLDA at k=3 and weakens at k=6 (interval includes 0); AT moves cell AUCs by at most 0.005 (see [results](docs/at_robustness_results.md)) |
 
 ## Repository layout
 
@@ -63,6 +64,9 @@ git config filter.nbstripout.clean "python -m nbstripout"
 git config filter.nbstripout.smudge cat
 git config filter.nbstripout.required true
 ```
+
+The AT robustness EEGNet runs used a second environment, `bigp3bci-gpu`, with the same packages and
+PyTorch 2.15.0+cu132 (NVIDIA RTX 4070); everything else runs on CPU in `bigp3bci`.
 
 Run the tests:
 
@@ -150,6 +154,16 @@ python scripts/plot_eegnet_calibration_budget.py
 python scripts/run_eegnet_history_amount.py --subjects F_03 --seeds 0   # one process per (subject, seed), same --output
 python scripts/run_eegnet_history_amount.py                             # after all jobs exist: writes the summary
 python scripts/plot_eegnet_history_amount.py
+
+# AT robustness (docs/at_robustness_protocol.md); EEGNet runs in the bigp3bci-gpu environment
+python scripts/run_swlda_calibration_budget.py --config configs/at_swlda_calibration_budget.json --output outputs/at_swlda_calibration_budget_v1
+python scripts/run_history_amount_exploratory.py --config configs/at_swlda_history_amount.json --output outputs/at_swlda_history_amount_v1
+python scripts/run_eegnet_calibration_budget.py --config configs/eegnet_calibration_budget_a_gpu.json --output outputs/eegnet_calibration_budget_a_gpu_v1 --subjects F_03 F_05 F_06 F_07 F_08   # second process: the other five subjects
+python scripts/run_eegnet_calibration_budget.py --config configs/eegnet_calibration_budget_at_gpu.json --output outputs/eegnet_calibration_budget_at_gpu_v1 --subjects F_03 F_05 F_06 F_07 F_08
+python scripts/run_eegnet_history_amount.py --config configs/eegnet_history_amount_a_gpu.json --main-config configs/eegnet_calibration_budget_a_gpu.json --output outputs/eegnet_history_amount_a_gpu_v1 --subjects F_03 F_05 F_06 F_07 F_08
+python scripts/run_eegnet_history_amount.py --config configs/eegnet_history_amount_at_gpu.json --main-config configs/eegnet_calibration_budget_at_gpu.json --output outputs/eegnet_history_amount_at_gpu_v1 --subjects F_03 F_05 F_06 F_07 F_08
+python scripts/summarize_at_robustness.py               # paired comparisons C1–C5 and verdicts
+python scripts/plot_at_robustness.py                    # figures from the summary CSVs
 ```
 
 Rebuild a report with its `build_*_notebook.py` script, then execute it with the `bigp3bci` kernel.
@@ -439,6 +453,43 @@ seed-0 smoke run (27 models) and the full run give identical flash probabilities
 took 195 CPU-hours (about 8.5 h with 24–25 processes); the one job cut off when the launcher's session
 ended was rerun alone.
 
+### AT robustness (secondary)
+
+Following the [protocol](docs/at_robustness_protocol.md), the calibration-budget and historical-amount
+designs are repeated with AT, the tanh soft clip from the blink sensitivity analysis. AT is applied per
+model: m and c are estimated from that model's retained training epochs only (for EEGNet, also per inner
+fold), then applied to its training and validation epochs. SWLDA computes window means afterwards;
+EEGNet standardizes afterwards. SWLDA AT is paired with the existing A runs. EEGNet runs on a GPU, so A is
+rerun there as A-GPU and AT is compared with it. A on CPU stays the main result. Totals: 70 + 2,550
+SWLDA models and 2 × (350 + 1,350) EEGNet models. Fixed epochs for the history design come from each
+condition's own budget run: A-GPU 74/79/73/83, AT-GPU 82/76/69/77 at k = 0/3/6/12.
+
+![A vs AT verdict comparisons](docs/figures/at_robustness_verdicts.png)
+
+Results (2026-12-10, [details](docs/at_robustness_results.md), `outputs/at_robustness_summary_v1`):
+- **EEGNet − SWLDA (C1):** intervals exclude 0 in all 7 budget cells and all 27 same-subset history
+  cells under AT, as under A. Budget cells range from +0.018 to +0.053.
+- **History + current − current only (C2):**
+  - SWLDA holds at k=3 (+0.073 [+0.036, +0.103]). It weakens at k=6, from +0.028 [+0.001, +0.052] to
+    +0.022 [−0.008, +0.050]; this is driven by F_07 and F_23, not by the blink-heavy F_05 and F_25.
+  - For EEGNet the intervals already include 0 under A at all three k, and they still do under AT.
+- **H − H0 (C3):** of the 22 cells whose A interval excludes 0, 21 hold under AT. The one that weakens is
+  the same SWLDA cell, H=6 at k=6. No cell reverses direction, and gains are still largest at k=3.
+- **AT − A (C4):** cell differences range from −0.0028 to +0.0044 for SWLDA and from −0.0030 to +0.0037
+  for EEGNet.
+- **A-GPU − A on CPU (C5):** cell differences range from −0.0032 to +0.0050. This is the same size as
+  C4, so the EEGNet C4 differences cannot be attributed to AT alone.
+
+![Size of the AT change next to the GPU-only change](docs/figures/at_robustness_effect_size.png)
+
+Checks:
+- training characters, flash counts and subsets match the A runs model by model;
+- AT clip scales have median 22.5 µV, and 0.7% of training samples (median) lie beyond c;
+- `summarize_at_robustness.py` reproduces every runner's stored paired differences exactly.
+
+The EEGNet runs took about 8–9 GPU-hours per condition and design, compared with 139 and 195 CPU-hours
+for A.
+
 ### Euclidean alignment sensitivity (notebook 09, exploratory)
 
 ![EA condition AUC](docs/figures/ea_condition_auc.png)
@@ -479,6 +530,8 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | `plot_eegnet_calibration_budget.py` | Redraw the EEGNet vs SWLDA figures (macro and per subject) from saved CSVs |
 | `plot_eegnet_history_amount.py` | Redraw the EEGNet vs SWLDA historical-amount figures (macro and per subject) and the fixed-vs-inner epoch comparison from saved CSVs |
 | `plot_history_amount.py`, `plot_ea_sensitivity.py` | Redraw notebook 08 / 09 figures from saved results |
+| `summarize_at_robustness.py` | AT robustness comparisons C1–C5 and verdicts from saved A/AT outputs (`outputs/at_robustness_summary_v1`) |
+| `plot_at_robustness.py` | AT robustness figures (A vs AT per cell; size of AT − A next to GPU-only change) from the summary CSVs |
 | `plot_filter_site_examples.py` | Duke/ETSU continuous EEG and PSD filter examples; updates notebook 02 |
 | `build_double_blind_review.py`, `score_double_blind_review.py` | Double-blind blink review: anonymous packets and comparison of two independent forms |
 | `export_blink_candidates.py`, `export_unmatched_blink_context.py` | Export candidate annotations and unmatched-candidate context for manual review |
@@ -513,6 +566,10 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | `swlda_calibration_budget.json` | `run_swlda_calibration_budget.py` | `outputs/swlda_calibration_budget_train_validation_v1` |
 | `eegnet_calibration_budget.json` | `run_eegnet_calibration_budget.py` | `outputs/eegnet_calibration_budget_v1` |
 | `eegnet_history_amount.json` | `run_eegnet_history_amount.py` | `outputs/eegnet_history_amount_v1` |
+| `at_swlda_calibration_budget.json` | `run_swlda_calibration_budget.py --config` | `outputs/at_swlda_calibration_budget_v1` |
+| `at_swlda_history_amount.json` | `run_history_amount_exploratory.py --config` | `outputs/at_swlda_history_amount_v1` |
+| `eegnet_calibration_budget_a_gpu.json`, `eegnet_calibration_budget_at_gpu.json` | `run_eegnet_calibration_budget.py --config` | `outputs/eegnet_calibration_budget_{a_gpu,at_gpu}_v1` |
+| `eegnet_history_amount_a_gpu.json`, `eegnet_history_amount_at_gpu.json` | `run_eegnet_history_amount.py --config … --main-config` | `outputs/eegnet_history_amount_{a_gpu,at_gpu}_v1` |
 | `session_drift_descriptive.json` | `check_session_drift.py` | `outputs/session_drift_descriptive_v1` |
 | `history_amount_exploratory.json` | `run_history_amount_exploratory.py` | `outputs/history_amount_exploratory_v1` |
 | `ea_sensitivity.json` | `run_ea_sensitivity.py` | `outputs/ea_sensitivity_v1` |
@@ -521,6 +578,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 
 - [`docs/history_amount_exploratory_protocol.md`](docs/history_amount_exploratory_protocol.md), [`docs/ea_sensitivity_protocol.md`](docs/ea_sensitivity_protocol.md), [`docs/blink_sensitivity_protocol.md`](docs/blink_sensitivity_protocol.md): rules fixed before each exploratory or sensitivity run.
 - [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md): EEGNet rules, frozen at `c1f7398` before the first training run.
+- [`docs/at_robustness_protocol.md`](docs/at_robustness_protocol.md), [`docs/at_robustness_results.md`](docs/at_robustness_results.md): AT robustness rules (frozen at `348953d`, E_k added at `b630f75`) and results.
 - [`docs/blink_detector_freeze.md`](docs/blink_detector_freeze.md): frozen detector version, parameters and development files.
 - [`docs/experiment_log.md`](docs/experiment_log.md): date, commit and Test access of every run.
 - [`docs/reorganization_checklist.md`](docs/reorganization_checklist.md): repository reorganization plan.
