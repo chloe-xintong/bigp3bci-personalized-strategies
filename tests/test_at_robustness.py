@@ -104,13 +104,19 @@ class SoftClipTests(unittest.TestCase):
             for part in ['architecture', 'optimizer', 'stopping', 'seeds', 'schemes', 'statistics', 'policy']:
                 self.assertEqual(d[part], CFG[part], part)
 
-    def test_history_gpu_configs_wait_for_fixed_epochs(self):
+    def test_history_gpu_configs_fixed_epochs(self):
         from run_eegnet_history_amount import fixed_epochs
-        for tag in ['a_gpu', 'at_gpu']:
+        recorded = {'a_gpu': {0: 74, 3: 79, 6: 73, 12: 83}, 'at_gpu': {0: 82, 3: 76, 6: 69, 12: 77}}
+        for tag, e_k in recorded.items():
             d = json.loads((ROOT / f'configs/eegnet_history_amount_{tag}.json').read_text())
-            self.assertIsNone(d['fixed_epochs'])
+            self.assertEqual({int(k): v for k, v in d['fixed_epochs'].items()}, e_k)
             with self.assertRaisesRegex(ValueError, 'fixed_epochs is not set'):
-                fixed_epochs(d)
+                fixed_epochs(dict(d, fixed_epochs=None))
+            if (ROOT / d['main_eegnet_experiment'] / 'seed_results.csv').exists():
+                self.assertEqual(fixed_epochs(d), e_k)
+                wrong = dict(d, fixed_epochs={str(k): v + 1 for k, v in e_k.items()})
+                with self.assertRaisesRegex(ValueError, 'differ from the main run'):
+                    fixed_epochs(wrong)
 
     def test_params_ignore_nonfinite_epochs_and_match_blink_scale(self):
         rng = np.random.default_rng(1)

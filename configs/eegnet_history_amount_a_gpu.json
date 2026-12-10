@@ -28,7 +28,7 @@
   ],
   "characters_per_history_file": 6,
   "undefined": "H=0, k=0 has no training data and no model",
-  "fixed_epochs": null,
+  "fixed_epochs": {"0": 74, "3": 79, "6": 73, "12": 83},
   "fixed_epochs_rule": "Median over the 50 history_plus_current models of this condition's main run (outputs/eegnet_calibration_budget_a_gpu_v1) at the same k, rounded half up; set after that run finishes and before any training here, and recorded in the protocol's revision log",
   "network_seed": "Equal to the subset-plan seed s (0-4); one model per (subject, H, s, k)",
   "training": "No inner validation and no early stopping: train E_k epochs on all training characters, keep the last weights, evaluate the fixed validation characters once",
