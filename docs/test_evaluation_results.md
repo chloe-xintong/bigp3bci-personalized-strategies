@@ -38,6 +38,27 @@ python scripts/run_test_evaluation.py run --confirm-test-read
 | Static | 16 | 1 | 0 | 9 |
 | Dyn | 13 | 4 | 0 | 9 |
 
+![Test 与 Train 验证的预先声明比较](figures/test_evaluation_verdicts.png)
+
+图 1：T1、T3 和 T2/T3（历史＋当前 − 仅当前）每一格的被试 bootstrap 均值和 95% 区间：
+- 灰色空心圆：Train 验证；
+- 蓝色菱形：Test Static（主分析，已看过）；
+- 橙色三角：Test Dyn（盲核对）。
+
+深色和浅色只区分是否判定：
+- 深色格是 Train 区间不含 0、按计划要判定的格。
+- 浅色格的 Train 区间已含 0，不作判定。浅色格加灰色底并标 “no verdict”，三个点一起变浅，共 9 格，全部在下方 T2/T3 面板。
+
+在判定的格里，空心的 Test 标记表示该格未确认：方向相同，但区间含 0。
+
+![Test 的次要结果](figures/test_evaluation_secondary.png)
+
+图 2：
+- (a) T5：每个模型在 7 格上的 Test Static AUC 减去它自己的 Train 验证 AUC。圆点是仅当前，方块是历史＋当前，右侧数字为 7 格均值的范围。
+- (b) v3 拒绝策略：同一批 SE003 模型在 Train 验证字符（10 名被试各 6 个，共 60 个）和 Test Static 字符（119 个）上的字符准确率。Train 一侧取自 `outputs/swlda_all_studyf_blink_sensitivity_v1/session_character_summary.csv`；V1 判定所用的 Train 参照是全部 3 个 Session 的 180 个字符。
+
+两张图由 `python scripts/plot_test_evaluation.py` 从已保存的 CSV 画出，不重新打分；图已存在时拒绝覆盖。
+
 ## 运行与数据核对
 
 `completion.json` 记录的内容：
