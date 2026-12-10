@@ -538,6 +538,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | `plot_history_amount.py`, `plot_ea_sensitivity.py` | Redraw notebook 08 / 09 figures from saved results |
 | `summarize_at_robustness.py` | AT robustness comparisons C1–C5 and verdicts from saved A/AT outputs (`outputs/at_robustness_summary_v1`) |
 | `plot_at_robustness.py` | AT robustness figures (A vs AT per cell; size of AT − A next to GPU-only change) from the summary CSVs |
+| `plot_test_evaluation.py` | Test evaluation figures (Train vs Test Static vs Test Dyn per cell; Test − validation AUC; v3 policy accuracy) from `outputs/test_evaluation_v1`, no rescoring |
 | `plot_filter_site_examples.py` | Duke/ETSU continuous EEG and PSD filter examples; updates notebook 02 |
 | `build_double_blind_review.py`, `score_double_blind_review.py` | Double-blind blink review: anonymous packets and comparison of two independent forms |
 | `export_blink_candidates.py`, `export_unmatched_blink_context.py` | Export candidate annotations and unmatched-candidate context for manual review |
