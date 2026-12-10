@@ -6,6 +6,8 @@ classifier. The analyses ask how epoch rejection, current-session calibration da
 sessions affect decoding, as groundwork for personalized models, and compare SWLDA with EEGNet-8,2
 under a frozen protocol.
 
+For an overview of all analyses and findings, see the [project report](docs/project_report.md).
+
 All analyses use Train EDFs. The Test split was held out and read once, for the final evaluation ([results](docs/test_evaluation_results.md); see [Test-set policy](#test-set-policy)).
 
 ![Character accuracy by rejection strategy](docs/figures/character_accuracy_by_strategy.png)
@@ -23,10 +25,10 @@ Validation accuracy: A 78.9%, B 76.7%, C 68.9% (180 characters).*
 | Historical data amount | [08](notebooks/08_history_amount_exploratory.ipynb) | Gains from history are largest at small k and flatten after about 18 historical characters (exploratory) |
 | Euclidean alignment | [09](notebooks/09_ea_sensitivity.ipynb) | Macro B−A +0.001 / +0.005 / +0.007 at k=3/6/12, all intervals include 0; F_07 +0.04 to +0.07 (exploratory) |
 | Blink sensitivity | — | Character accuracy A 78.9%, A8 (8 channels) 80.6%, AT (tanh soft clip) 79.4%; F_05 stays at 18/18, so A's accuracy is mainly P300 (see [protocol](docs/blink_sensitivity_protocol.md)) |
-| EEGNet calibration budget | — | EEGNet above SWLDA at every budget: +0.052 at current-only k=3 (0.801 vs 0.749), +0.026 at history + current k=12 (0.857 vs 0.832); all subject-bootstrap intervals exclude 0 (see [protocol](docs/eegnet_protocol.md)) |
-| EEGNet historical data amount | — | EEGNet above SWLDA on the same subsets in all 27 H × k cells (+0.022 to +0.052); six history files add +0.054 at k=3 and +0.012 at k=12; EEGNet keeps gaining beyond three files at k ≤ 6 (exploratory) |
-| AT robustness (secondary) | — | With tanh soft clipping, EEGNet stays above SWLDA in all 7 budget and 27 history cells; history + current − current only holds for SWLDA at k=3 and weakens at k=6 (interval includes 0); AT moves cell AUCs by at most 0.005 (see [results](docs/at_robustness_results.md)) |
-| Test evaluation (SE003, run once) | — | Saved models scored on Test/Static (primary, previously seen) and Test/Dyn (blind check): EEGNet > SWLDA replicates in 13 of 14 Static cells (A and AT), with none reversed; history + current − current only replicates for SWLDA at k=3 and k=6; v3 C below A and B replicates (character accuracy A 78.2%, B 74.8%, C 63.9%); Test AUC about 0.02 below validation (see [results](docs/test_evaluation_results.md)) |
+| EEGNet calibration budget | [10](notebooks/10_eegnet.ipynb) | EEGNet above SWLDA at every budget: +0.052 at current-only k=3 (0.801 vs 0.749), +0.026 at history + current k=12 (0.857 vs 0.832); all subject-bootstrap intervals exclude 0 (see [protocol](docs/eegnet_protocol.md)) |
+| EEGNet historical data amount | [10](notebooks/10_eegnet.ipynb) | EEGNet above SWLDA on the same subsets in all 27 H × k cells (+0.022 to +0.052); six history files add +0.054 at k=3 and +0.012 at k=12; EEGNet keeps gaining beyond three files at k ≤ 6 (exploratory) |
+| AT robustness (secondary) | [11](notebooks/11_at_robustness.ipynb) | With tanh soft clipping, EEGNet stays above SWLDA in all 7 budget and 27 history cells; history + current − current only holds for SWLDA at k=3 and weakens at k=6 (interval includes 0); AT moves cell AUCs by at most 0.005 (see [results](docs/at_robustness_results.md)) |
+| Test evaluation (SE003, run once) | [12](notebooks/12_test_evaluation.ipynb) | Saved models scored on Test/Static (primary, previously seen) and Test/Dyn (blind check): EEGNet > SWLDA replicates in 13 of 14 Static cells (A and AT), with none reversed; history + current − current only replicates for SWLDA at k=3 and k=6; v3 C below A and B replicates (character accuracy A 78.2%, B 74.8%, C 63.9%); Test AUC about 0.02 below validation (see [results](docs/test_evaluation_results.md)) |
 
 ## Repository layout
 
@@ -103,7 +105,9 @@ in [`docs/test_evaluation_results.md`](docs/test_evaluation_results.md).
 | [07](notebooks/07_swlda_calibration_budget.ipynb) | SWLDA calibration budget, last-six SE003 Train validation | `run_swlda_calibration_budget.py`, `configs/swlda_calibration_budget.json` |
 | [08](notebooks/08_history_amount_exploratory.ipynb) | Historical-file amount H × current budget k (exploratory) | `run_history_amount_exploratory.py`, `configs/history_amount_exploratory.json` |
 | [09](notebooks/09_ea_sensitivity.ipynb) | Session-wise Euclidean alignment sensitivity (exploratory) | `run_ea_sensitivity.py`, `configs/ea_sensitivity.json` |
-| — | EEGNet calibration budget (results in this README; no notebook yet) | `run_eegnet_calibration_budget.py`, `configs/eegnet_calibration_budget.json`, [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md) |
+| [10](notebooks/10_eegnet.ipynb) | EEGNet calibration budget; EEGNet historical data amount (exploratory); fixed epochs vs inner validation | `build_eegnet_notebook.py`; runs: `run_eegnet_calibration_budget.py`, `run_eegnet_history_amount.py`, [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md) |
+| [11](notebooks/11_at_robustness.ipynb) | AT (tanh soft clip) robustness, secondary | `build_at_robustness_notebook.py`; summary: `summarize_at_robustness.py`, [`docs/at_robustness_protocol.md`](docs/at_robustness_protocol.md) |
+| [12](notebooks/12_test_evaluation.ipynb) | Test evaluation (SE003, run once) | `build_test_evaluation_notebook.py`; run: `run_test_evaluation.py`, [`docs/test_evaluation_plan.md`](docs/test_evaluation_plan.md) |
 | [A1](notebooks/A1_continuous_eeg_manual_qc.ipynb) | Appendix: continuous EEG manual QC record | interactive (Qt) |
 
 Notebooks 01–04 and 06 combine related reports: the main result comes first and earlier experiments
@@ -586,6 +590,7 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 - [`docs/history_amount_exploratory_protocol.md`](docs/history_amount_exploratory_protocol.md), [`docs/ea_sensitivity_protocol.md`](docs/ea_sensitivity_protocol.md), [`docs/blink_sensitivity_protocol.md`](docs/blink_sensitivity_protocol.md): rules fixed before each exploratory or sensitivity run.
 - [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md): EEGNet rules, frozen at `c1f7398` before the first training run.
 - [`docs/at_robustness_protocol.md`](docs/at_robustness_protocol.md), [`docs/at_robustness_results.md`](docs/at_robustness_results.md): AT robustness rules (frozen at `348953d`, E_k added at `b630f75`) and results.
+- [`docs/project_report.md`](docs/project_report.md): project report summarizing every analysis, the Test evaluation and the limitations (English).
 - [`docs/test_evaluation_plan.md`](docs/test_evaluation_plan.md), [`docs/test_evaluation_results.md`](docs/test_evaluation_results.md): Test evaluation plan (frozen at `f370b56`) and results of the single run.
 - [`docs/blink_detector_freeze.md`](docs/blink_detector_freeze.md): frozen detector version, parameters and development files.
 - [`docs/experiment_log.md`](docs/experiment_log.md): date, commit and Test access of every run.
