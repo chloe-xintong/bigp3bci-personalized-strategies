@@ -4,6 +4,7 @@ Everything here sees only the arrays a caller passes in. Callers must pass the
 current model's training characters for fitting, and use the fixed validation
 characters only for the final, single evaluation.
 """
+import os
 import numpy as np
 import torch
 from torch import nn
@@ -13,9 +14,24 @@ from bigp3bci_probability import binary_class_weights, balanced_log_loss
 from bigp3bci_swlda import auc_rank
 
 
-def set_determinism(threads=1):
+def set_determinism(threads=1, device='cpu'):
+    """Single-threaded deterministic torch; on CUDA also deterministic cuBLAS and no cuDNN autotuning.
+
+    Call before any CUDA work: the cuBLAS workspace setting is read when the CUDA context starts.
+    """
+    device = torch.device(device)
+    if device.type == 'cuda':
+        os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
+        if os.environ['CUBLAS_WORKSPACE_CONFIG'] not in (':4096:8', ':16:8'):
+            raise ValueError('CUBLAS_WORKSPACE_CONFIG must be :4096:8 or :16:8 for deterministic cuBLAS')
+        if not torch.cuda.is_available():
+            raise RuntimeError('CUDA device requested but torch.cuda.is_available() is False')
+        torch.backends.cudnn.benchmark = False
+    elif device.type != 'cpu':
+        raise ValueError('Only cpu and cuda devices are supported')
     torch.set_num_threads(int(threads))
     torch.use_deterministic_algorithms(True)
+    return device
 
 
 class EEGNet(nn.Module):
@@ -102,33 +118,39 @@ def standardize(x, mean, sd):
 
 @torch.no_grad()
 def predict_proba(model, x, batch_size=512):
+    """Target-class softmax probability; batches run on the model's device, results return to CPU."""
     model.eval()
+    device = next(model.parameters()).device
     out = []
     t = torch.from_numpy(np.ascontiguousarray(x, dtype=np.float32)).unsqueeze(1)
     for start in range(0, len(t), batch_size):
-        out.append(torch.softmax(model(t[start:start + batch_size]), dim=1)[:, 1])
+        out.append(torch.softmax(model(t[start:start + batch_size].to(device)), dim=1)[:, 1].cpu())
     return torch.cat(out).double().numpy() if out else np.zeros(0)
 
 
-def train_network(x_train, y_train, cfg, seed, max_epochs, monitor=None):
+def train_network(x_train, y_train, cfg, seed, max_epochs, monitor=None, device='cpu'):
     """Train from a fresh seeded network.
 
     x_train is already standardized (epochs x channels x samples, float32).
     monitor=(x_held, y_held) runs early stopping on the held-out characters;
     without it, training runs exactly max_epochs and keeps the last weights.
+    device: the network is initialised on the CPU from the seed, then moved; the batch order
+    always comes from a seeded CPU generator. On 'cpu' the computation is unchanged.
     Returns (model, history, best_epoch) with epochs counted from 1.
     """
+    device = torch.device(device)
     y = np.asarray(y_train, int)
     weights = binary_class_weights(y)
     torch.manual_seed(seed)
     model = build_model(cfg, x_train.shape[1], x_train.shape[2])
     model.apply_max_norm()
+    model.to(device)
     o = cfg['optimizer']
     optimizer = torch.optim.Adam(model.parameters(), lr=o['learning_rate'], betas=tuple(o['betas']),
                                  weight_decay=o['weight_decay'])
-    loss_fn = nn.CrossEntropyLoss(weight=torch.tensor([weights[0], weights[1]], dtype=torch.float32))
-    xt = torch.from_numpy(np.ascontiguousarray(x_train, dtype=np.float32)).unsqueeze(1)
-    yt = torch.from_numpy(y.astype(np.int64))
+    loss_fn = nn.CrossEntropyLoss(weight=torch.tensor([weights[0], weights[1]], dtype=torch.float32, device=device))
+    xt = torch.from_numpy(np.ascontiguousarray(x_train, dtype=np.float32)).unsqueeze(1).to(device)
+    yt = torch.from_numpy(y.astype(np.int64)).to(device)
     batch = int(o['batch_size'])
     if len(yt) < batch:
         raise ValueError('Training set smaller than one batch')
@@ -142,7 +164,7 @@ def train_network(x_train, y_train, cfg, seed, max_epochs, monitor=None):
     history = []
     for epoch in range(1, int(max_epochs) + 1):
         model.train()
-        order = torch.randperm(len(yt), generator=generator)
+        order = torch.randperm(len(yt), generator=generator).to(device)
         total = 0.
         n_batches = len(yt) // batch  # drop_last=True
         for b in range(n_batches):

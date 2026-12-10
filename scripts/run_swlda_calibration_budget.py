@@ -17,7 +17,8 @@ ROOT=Path(__file__).resolve().parents[1]
 os.environ.setdefault('_MNE_FAKE_HOME_DIR',str(ROOT))
 sys.path.insert(0,str(ROOT/'src'))
 from bigp3bci_data_policy import require_train_edf,require_train_record
-from bigp3bci_swlda import fit_swlda,score_swlda,decode_character,auc_rank
+from bigp3bci_swlda import fit_swlda,score_swlda,decode_character,auc_rank,window_features
+from bigp3bci_feature_variants import check_soft_clip_config,soft_clip_record,load_raw_epochs,soft_clip_window_features
 from bigp3bci_calibration_budget import make_plan,training_keys
 from bigp3bci_preprocessing import file_hash
 from bigp3bci_budget_plot import plot_budget_results,plot_budget_small_multiples
@@ -41,6 +42,7 @@ def main():
         raise ValueError('Only frozen policy A and last-six Train validation are allowed')
     if args.k_values is not None:cfg['k_values']=sorted(set(args.k_values))
     cfg['subject_subset']=args.subjects
+    clip=check_soft_clip_config(cfg.get('soft_clip'))
     out=ROOT/args.output
     if out.exists():raise FileExistsError('Choose a new output directory to preserve frozen results')
     source=ROOT/cfg['source_experiment']
@@ -81,7 +83,9 @@ def main():
     for plan in plans.values():
         if len(plan['calibration'])!=12 or len(plan['validation'])!=6:raise ValueError('Expected 12 calibration and 6 validation characters')
         for k in cfg['k_values']:training_keys(plan,'current_only',k)
-    (out/'provenance.json').write_text(json.dumps(dict(source_files=provenance,
+    folders={r.edf_name:ROOT/r.results_path for r in manifest.itertuples()}
+    extra={} if clip is None else dict(feature_variants_sha256=file_hash(ROOT/'src/bigp3bci_feature_variants.py'))
+    (out/'provenance.json').write_text(json.dumps(dict(**extra,source_files=provenance,
         implementation_sha256=file_hash(ROOT/'src/bigp3bci_swlda.py'),
         budget_implementation_sha256=file_hash(ROOT/'src/bigp3bci_calibration_budget.py'),
         channels_selected_from_data=False,used_test=False),indent=2),encoding='utf-8')
@@ -97,9 +101,18 @@ def main():
     pd.DataFrame(roles).to_csv(out/'character_roles.csv',index=False)
     pd.DataFrame(membership).to_csv(out/'training_character_membership.csv',index=False)
     pd.DataFrame(validation).to_csv(out/'fixed_validation_characters.csv',index=False)
-    predictions=[];summaries=[];endpoints=[];fit_audit=[];flash_predictions=[]
+    predictions=[];summaries=[];endpoints=[];fit_audit=[];flash_predictions=[];clip_rows=[]
     for subject,plan in plans.items():
         e=epochs[epochs.subject_id.eq(subject)].sort_values('feature_row')
+        if clip is not None:
+            # AT recomputes window means from the raw filtered epochs; check they reproduce the cache first.
+            raw_epochs,fs=load_raw_epochs(e,folders,source_cfg['features']['channels'])
+            recomputed,_=window_features(raw_epochs,fs,source_cfg['features'])
+            cached=x[e.feature_row.to_numpy(int)]
+            if not np.array_equal(np.isfinite(recomputed),np.isfinite(cached)) or not np.allclose(
+                    recomputed[np.isfinite(cached)],cached[np.isfinite(cached)],rtol=0,atol=1e-9):
+                raise ValueError('Raw epochs do not reproduce the cached features: '+subject)
+            raw_position={r:i for i,r in enumerate(e.feature_row.to_numpy(int))}
         val=e[e.character_key.isin(plan['validation'])]
         train_pool=e[e.character_key.isin(plan['calibration'])]
         # Sample overlap and policy lookahead checks are within EDF clocks only.
@@ -117,16 +130,24 @@ def main():
             if not train.split.eq('Train').all():raise ValueError('Test must never enter fitting')
             ids=train.feature_row.to_numpy(int)
             y=train.label.map({'non-target':0,'target':1}).to_numpy(float)
-            if len(ids) and (not np.isfinite(x[ids]).all() or not np.isfinite(y).all()):raise ValueError('Nonfinite retained training input')
+            val_ids=val.feature_row.to_numpy(int)
+            if clip is not None and len(ids):
+                raw_fit=raw_epochs[[raw_position[r] for r in ids]]
+                x_fit,x_val,center,scale=soft_clip_window_features(raw_fit,raw_epochs[[raw_position[r] for r in val_ids]],
+                                                                   fs,source_cfg['features'],clip)
+                record=soft_clip_record(center,scale,raw_fit,source_cfg['features']['channels'])
+                clip_rows.extend(dict(subject_id=subject,scheme=scheme,k=k,training_epochs=len(ids),unit='volt',**c) for c in record)
+            else:x_fit,x_val=x[ids],x[val_ids]
+            if len(ids) and (not np.isfinite(x_fit).all() or not np.isfinite(y).all()):raise ValueError('Nonfinite retained training input')
             if set(train.character_key)&set(plan['validation']):raise ValueError('Held-out outcomes in fitting')
             start=time.perf_counter();model=None
             if not keys:status='unavailable_no_current_calibration'
             else:
-                try:model=fit_swlda(x[ids],y,source_cfg['swlda']);status=model['status']
+                try:model=fit_swlda(x_fit,y,source_cfg['swlda']);status=model['status']
                 except ValueError as error:status='unavailable: '+str(error)
             fit_seconds=time.perf_counter()-start
-            scores=np.full(len(val),np.nan);valid=val.would_keep.to_numpy(bool)&np.isfinite(x[val.feature_row.to_numpy(int)]).all(axis=1)
-            if model is not None:scores[valid]=score_swlda(model,x[val.loc[valid,'feature_row'].to_numpy(int)])
+            scores=np.full(len(val),np.nan);valid=val.would_keep.to_numpy(bool)&np.isfinite(x_val).all(axis=1)
+            if model is not None:scores[valid]=score_swlda(model,x_val[valid])
             v=val.copy();v['score']=scores
             val_labels=val.label.map({'non-target':0,'target':1}).to_numpy(float)
             flash_auc=auc_rank(val_labels,scores) if model is not None else np.nan
@@ -176,7 +197,7 @@ def main():
                 (('current_max_endpoint',len(plan['calibration'])),('current_only',len(plan['calibration']))),
                 (('all_available_reference',len(plan['calibration'])),('history_plus_current',len(plan['calibration'])))]
         for endpoint,curve in checks:
-            if curve not in fitted:continue
+            if curve not in fitted or endpoint not in fitted:continue
             a,pa=fitted[endpoint];b,pb=fitted[curve]
             if (a is None)!=(b is None) or pa!=pb:raise AssertionError('Endpoint predictions differ')
             if a is not None:
@@ -189,6 +210,7 @@ def main():
     pd.DataFrame(flash_predictions).to_csv(out/'flash_predictions.csv',index=False)
     pd.DataFrame(fit_audit).to_csv(out/'budget_leakage_audit.csv',index=False)
     pd.DataFrame(endpoints).to_csv(out/'endpoint_checks.csv',index=False)
+    if clip_rows:pd.DataFrame(clip_rows).to_csv(out/'soft_clip_parameters.csv',index=False)
     overall=summary.groupby(['scheme','k'],sort=False).agg(subjects=('subject_id','size'),available_models=('model_available','sum'),
         mean_subject_accuracy=('accuracy','mean'),sd_subject_accuracy=('accuracy','std'),
         macro_flash_roc_auc=('flash_roc_auc','mean'),sd_subject_flash_roc_auc=('flash_roc_auc','std'),
@@ -204,6 +226,7 @@ def main():
     (out/'completion.json').write_text(json.dumps(dict(subjects=subjects,k_values=cfg['k_values'],
         models_fitted=int(summary.model_available.sum()),endpoint_checks=len(endpoints),
         used_test=False,primary_metric='macro_subject_flash_roc_auc',used_gpu=False,source_inputs_unchanged=True,
+        soft_clip=clip is not None,
         current_validation_characters_never_used_for_fitting=True),indent=2),encoding='utf-8')
     print(overall.to_string(index=False))
     if cfg.get('additional_metric')=='macro_subject_class_balanced_flash_log_loss':

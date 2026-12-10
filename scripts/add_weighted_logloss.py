@@ -25,6 +25,7 @@ def run(experiment):
     base=Path(experiment);out=base/'weighted_logloss'
     if out.exists():raise FileExistsError('Weighted log-loss already exists; preserve it and use a new experiment directory')
     cfg=json.loads((base/'config_snapshot.json').read_text())
+    if cfg.get('soft_clip') is not None:raise ValueError('The probability calibration refits SWLDA on the cached policy-A features; not valid for AT')
     completion=json.loads((base/'completion.json').read_text())
     if completion.get('used_test',True):raise ValueError('Expected completed Train-only validation')
     settings=dict(folds=3,l2=.001,probability_clip=1e-7,

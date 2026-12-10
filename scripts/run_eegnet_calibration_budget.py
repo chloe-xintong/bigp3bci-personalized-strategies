@@ -26,6 +26,7 @@ from bigp3bci_preprocessing import file_hash
 from bigp3bci_swlda import window_features, decode_character
 from bigp3bci_eegnet import (set_determinism, inner_folds, channel_standardizer, standardize,
                              train_network, predict_proba, select_epoch_count, evaluate_scores)
+from bigp3bci_feature_variants import check_soft_clip_config, soft_clip_params, soft_clip_record, soft_clip
 
 LABELS = {'non-target': 0, 'target': 1}
 
@@ -92,6 +93,22 @@ def load_subject_epochs(e, folders, source_cfg, features):
     return x
 
 
+def prepare_inputs(x_fit, x_apply, clip, channels):
+    """Optional AT soft clip, then per-channel standardization; both fitted on x_fit only.
+
+    Returns (standardized x_fit, list of standardized x_apply arrays, soft-clip record or None).
+    With clip=None (policy A) this is exactly channel_standardizer + standardize.
+    """
+    record = None
+    if clip is not None:
+        center, scale = soft_clip_params(x_fit, clip)
+        record = soft_clip_record(center, scale, x_fit, channels)
+        x_fit = soft_clip(x_fit, center, scale)
+        x_apply = [soft_clip(a, center, scale) for a in x_apply]
+    mean, sd = channel_standardizer(x_fit)
+    return standardize(x_fit, mean, sd), [standardize(a, mean, sd) for a in x_apply], record
+
+
 def check_no_overlap(e, plan, trials):
     val = e[e.character_key.isin(plan['validation'])]
     pool = e[e.character_key.isin(plan['calibration'])]
@@ -105,7 +122,7 @@ def check_no_overlap(e, plan, trials):
                 raise ValueError('Training policy consumes validation samples')
 
 
-def run_job(subject, scheme, k, seed, e, x, plan, session_of, trials, flashed, source_cfg, cfg):
+def run_job(subject, scheme, k, seed, e, x, plan, session_of, trials, flashed, source_cfg, cfg, device='cpu'):
     keys = training_keys(plan, scheme, k)
     if set(keys) & set(plan['validation']):
         raise ValueError('Held-out outcomes in fitting')
@@ -116,14 +133,17 @@ def run_job(subject, scheme, k, seed, e, x, plan, session_of, trials, flashed, s
     folds = inner_folds(keys, session_of, cfg['stopping']['inner_folds'])
     fold_of_row = e.character_key.map(folds).to_numpy()
     s = cfg['stopping']
-    fold_rows = []
+    clip = check_soft_clip_config(cfg.get('soft_clip'))
+    channels = source_cfg['features']['channels']
+    fold_rows, fold_clips = [], []
     start = time.perf_counter()
     for f in range(s['inner_folds']):
         held = in_train & (fold_of_row == f)
         fit = in_train & (fold_of_row != f)
-        mean, sd = channel_standardizer(x[fit])
-        _, history, best = train_network(standardize(x[fit], mean, sd), y_all[fit], cfg, seed, s['max_epochs'],
-                                         monitor=(standardize(x[held], mean, sd), y_all[held]))
+        x_fit, (x_held,), clip_record = prepare_inputs(x[fit], [x[held]], clip, channels)
+        _, history, best = train_network(x_fit, y_all[fit], cfg, seed, s['max_epochs'],
+                                         monitor=(x_held, y_all[held]), device=device)
+        fold_clips.append(clip_record)
         h = pd.DataFrame(history).set_index('epoch')
         fold_rows.append(dict(fold=f, fit_characters=int(sum(v != f for v in folds.values())),
                               held_characters=int(sum(v == f for v in folds.values())),
@@ -133,15 +153,15 @@ def run_job(subject, scheme, k, seed, e, x, plan, session_of, trials, flashed, s
                               held_flash_roc_auc_at_best=float(h.loc[best, 'held_flash_roc_auc']),
                               stopped_early=bool(h.index.max() < s['max_epochs'])))
     epochs_e = select_epoch_count([r['best_epoch'] for r in fold_rows])
-    mean, sd = channel_standardizer(x[in_train])
-    model, history, _ = train_network(standardize(x[in_train], mean, sd), y_all[in_train], cfg, seed, epochs_e)
-    train_seconds = time.perf_counter() - start
     # Single evaluation on the fixed validation characters; rejected flashes get no score.
     is_val = e.character_key.isin(plan['validation']).to_numpy()
-    val = e[is_val].copy()
     scored = keep[is_val]
+    x_train, (x_val,), final_clip = prepare_inputs(x[in_train], [x[is_val][scored]], clip, channels)
+    model, history, _ = train_network(x_train, y_all[in_train], cfg, seed, epochs_e, device=device)
+    train_seconds = time.perf_counter() - start
+    val = e[is_val].copy()
     p = np.full(len(val), np.nan)
-    p[scored] = predict_proba(model, standardize(x[is_val][scored], mean, sd))
+    p[scored] = predict_proba(model, x_val)
     val['probability'] = p
     metrics = evaluate_scores(y_all[is_val], p)
     characters = []
@@ -165,8 +185,24 @@ def run_job(subject, scheme, k, seed, e, x, plan, session_of, trials, flashed, s
                    correct_characters=sum(c['correct'] for c in characters), validation_characters=len(characters),
                    no_output_characters=sum(not c['output_available'] for c in characters),
                    characters=characters, train_seconds=train_seconds, validation_in_fit=False)
+    if clip is not None:
+        summary['soft_clip'] = dict(unit='microvolt', final=final_clip, inner_folds=fold_clips)
     flash_table = val[['edf_name', 'event_index', 'feature_row', 'character_key', 'label', 'would_keep', 'probability']]
     return summary, model, flash_table, pd.DataFrame(history)
+
+
+def soft_clip_table(jobs_dir, keys):
+    """One row per (job, model part, channel) from the saved job records; empty for policy A."""
+    rows = []
+    for path in sorted(Path(jobs_dir).glob('*.json')):
+        r = json.loads(path.read_text())
+        if 'soft_clip' not in r:
+            continue
+        ident = {k: r[k] for k in keys}
+        parts = [('final', r['soft_clip']['final'])] + [(f'inner_fold_{f}', c) for f, c in enumerate(r['soft_clip']['inner_folds'])]
+        for part, channels in parts:
+            rows.extend(dict(ident, part=part, unit=r['soft_clip']['unit'], **c) for c in channels)
+    return pd.DataFrame(rows)
 
 
 def bootstrap_mean(values, cfg):
@@ -181,7 +217,7 @@ def summarize(out, cfg, subjects):
     rows = []
     for path in sorted((out / 'jobs').glob('*.json')):
         r = json.loads(path.read_text())
-        rows.append({k: v for k, v in r.items() if k not in ('inner_folds', 'characters')})
+        rows.append({k: v for k, v in r.items() if k not in ('inner_folds', 'characters', 'soft_clip')})
     seeds = pd.DataFrame(rows)
     seeds['accuracy'] = seeds.correct_characters / seeds.validation_characters
     seeds.to_csv(out / 'seed_results.csv', index=False)
@@ -201,12 +237,19 @@ def summarize(out, cfg, subjects):
     # Within-subject paired differences.
     swlda_dir = ROOT / cfg['swlda_comparison']
     sw = pd.read_csv(swlda_dir / 'subject_results.csv')[['subject_id', 'scheme', 'k', 'flash_roc_auc', 'accuracy']]
-    sw_ll = pd.read_csv(swlda_dir / 'weighted_logloss' / 'subject_metrics.csv')[['subject_id', 'scheme', 'k', 'weighted_log_loss']]
-    sw = sw.merge(sw_ll, on=['subject_id', 'scheme', 'k'], validate='one_to_one')
+    # SWLDA log-loss exists only where the experiment ran its training-only probability calibration
+    # (not for the AT SWLDA runs); without it, EEGNet - SWLDA is reported for AUC and accuracy only.
+    sw_ll_path = swlda_dir / 'weighted_logloss' / 'subject_metrics.csv'
+    sw_metrics = ['flash_roc_auc', 'weighted_log_loss', 'accuracy']
+    if sw_ll_path.exists():
+        sw_ll = pd.read_csv(sw_ll_path)[['subject_id', 'scheme', 'k', 'weighted_log_loss']]
+        sw = sw.merge(sw_ll, on=['subject_id', 'scheme', 'k'], validate='one_to_one')
+    else:
+        sw_metrics.remove('weighted_log_loss')
     paired = []
     merged = subject.merge(sw, on=['subject_id', 'scheme', 'k'], suffixes=('_eegnet', '_swlda'), validate='one_to_one')
     for (scheme, k), g in merged.groupby(['scheme', 'k'], sort=False):
-        for metric in ['flash_roc_auc', 'weighted_log_loss', 'accuracy']:
+        for metric in sw_metrics:
             d = g[f'{metric}_eegnet'] - g[f'{metric}_swlda']
             m, lo, hi = bootstrap_mean(d, cfg)
             paired.append(dict(comparison='EEGNet - SWLDA', scheme=scheme, k=k, metric=metric, subjects=len(d),
@@ -225,8 +268,13 @@ def summarize(out, cfg, subjects):
         r = json.loads(path.read_text())
         folds.extend(dict(subject_id=r['subject_id'], scheme=r['scheme'], k=r['k'], seed=r['seed'], **f) for f in r['inner_folds'])
     pd.DataFrame(folds).to_csv(out / 'inner_fold_results.csv', index=False)
+    clips = soft_clip_table(out / 'jobs', ['subject_id', 'scheme', 'k', 'seed'])
+    if len(clips):
+        clips.to_csv(out / 'soft_clip_parameters.csv', index=False)
+    device = cfg['determinism'].get('device', 'cpu')
     (out / 'completion.json').write_text(json.dumps(dict(
-        subjects=subjects, jobs=len(seeds), used_test=False, used_gpu=False,
+        subjects=subjects, jobs=len(seeds), used_test=False, used_gpu=device == 'cuda', device=device,
+        soft_clip=cfg.get('soft_clip') is not None,
         validation_characters_never_used_for_selection=True, primary_metric='macro_subject_flash_roc_auc',
         torch_version=torch.__version__), indent=2), encoding='utf-8')
     print(pd.DataFrame(overall).to_string(index=False))
@@ -243,7 +291,8 @@ def main():
     if cfg['validation_source'] != 'SE003/Train/last6_characters' or cfg['policy'] != 'A':
         raise ValueError('Only frozen policy A and last-six Train validation are allowed')
     seeds = sorted(set(args.seeds)) if args.seeds is not None else cfg['seeds']
-    set_determinism(cfg['determinism']['torch_num_threads'])
+    check_soft_clip_config(cfg.get('soft_clip'))
+    device = set_determinism(cfg['determinism']['torch_num_threads'], cfg['determinism'].get('device', 'cpu'))
     source, source_cfg, folders, trials, epochs, features, flashed, provenance = load_source(cfg)
     all_subjects = sorted(trials.subject_id.unique().tolist())
     subjects = sorted(args.subjects or all_subjects)
@@ -254,6 +303,10 @@ def main():
     resolved = dict(cfg, seeds=seeds, source_provenance=provenance, torch_version=torch.__version__,
                     eegnet_implementation_sha256=file_hash(ROOT / 'src/bigp3bci_eegnet.py'),
                     runner_sha256=file_hash(Path(__file__)))
+    if device.type == 'cuda':
+        resolved['cuda_device_name'] = torch.cuda.get_device_name(device)
+    if cfg.get('soft_clip') is not None:
+        resolved['feature_variants_sha256'] = file_hash(ROOT / 'src/bigp3bci_feature_variants.py')
     snapshot = out / 'config_snapshot.json'
     try:
         with open(snapshot, 'x', encoding='utf-8') as handle:
@@ -276,8 +329,8 @@ def main():
         for scheme, k, seed in pending:
             name = job_name(subject, scheme, k, seed)
             summary, model, flash_table, history = run_job(subject, scheme, k, seed, e, x, plan, session_of,
-                                                           trials, flashed, source_cfg, cfg)
-            torch.save(model.state_dict(), out / 'jobs' / (name + '.pt'))
+                                                           trials, flashed, source_cfg, cfg, device)
+            torch.save(model.to('cpu').state_dict(), out / 'jobs' / (name + '.pt'))
             flash_table.to_csv(out / 'jobs' / (name + '_flashes.csv'), index=False)
             history.to_csv(out / 'jobs' / (name + '_final_history.csv'), index=False)
             (out / 'jobs' / (name + '.json')).write_text(json.dumps(summary, indent=2), encoding='utf-8')

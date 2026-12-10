@@ -1,0 +1,44 @@
+{
+  "experiment": "at_swlda_calibration_budget_v1",
+  "source_experiment": "outputs/swlda_all_studyf_v3",
+  "history_sessions": [
+    "SE001",
+    "SE002"
+  ],
+  "current_session": "SE003",
+  "k_values": [
+    0,
+    3,
+    6,
+    12
+  ],
+  "policy": "A",
+  "channel_policy": "All 16 predefined channels; no data-driven channel selection",
+  "curves": [
+    "current_only",
+    "history_plus_current"
+  ],
+  "endpoints": [],
+  "current_split": "SE003 Train chronological first 12 characters are calibration; last 6 characters are fixed validation",
+  "validation_source": "SE003/Train/last6_characters",
+  "primary_metric": "macro_subject_flash_roc_auc",
+  "auxiliary_metric": "character_accuracy",
+  "history_scope": "All Train characters in SE001 and SE002, including their former within-session validation partitions",
+  "reference_scope": "All historical characters plus all 12 current calibration characters; never the six validation characters",
+  "reference_interpretation": "Data-rich reference, not a guaranteed mathematical upper bound; unfair versus smaller k because it uses more current characters",
+  "current_k0": "No current-only model can be fitted; record unavailable rather than using history or counting it as a measured zero accuracy",
+  "test_policy": "No Test EDFs are opened. The previous Static experiment was discarded at user request",
+  "development_limit": "Development validation only. Flash epochs overlap and cluster within characters; flash counts do not imply independent observations. Predeclare EEGNet checkpoint selection as maximizing flash ROC-AUC or minimizing class-balanced flash log-loss, never character accuracy",
+  "protocol": "docs/at_robustness_protocol.md (frozen at 348953d)",
+  "soft_clip": {
+    "function": "center + c*tanh((x - center)/c), per channel, on filtered 0-800 ms epoch samples (205 samples), as variant AT of the blink sensitivity analysis",
+    "center": "per-channel median of all samples of the fitting epochs",
+    "mad_to_sd": 1.4826,
+    "multiplier": 3.0,
+    "c": "multiplier * mad_to_sd * per-channel MAD of the same samples",
+    "fit_scope": "the current model's retained policy-A training epochs only (EEGNet inner fold: its two training folds); overlapping epochs repeat shared samples; validation characters never used",
+    "applied_to": "that model's training, held-out and validation epochs, with the training-only center and c; then SWLDA window means or EEGNet standardization"
+  },
+  "cells": "Seven protocol cells: current_only k=3,6,12 and history_plus_current k=0,3,6,12 (current_only k=0 is recorded as unavailable)",
+  "log_loss": "Not computed: the training-only probability calibration refits SWLDA on cached policy-A features"
+}

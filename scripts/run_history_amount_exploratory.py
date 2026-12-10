@@ -12,7 +12,8 @@ import numpy as np
 import pandas as pd
 
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'src'))
-from bigp3bci_swlda import fit_swlda,score_swlda,auc_rank,decode_character
+from bigp3bci_swlda import fit_swlda,score_swlda,auc_rank,decode_character,window_features
+from bigp3bci_feature_variants import check_soft_clip_config,load_raw_epochs,soft_clip_window_features
 from bigp3bci_data_policy import require_train_edf,require_train_record
 from bigp3bci_calibration_budget import make_plan
 from bigp3bci_history_amount import enumerate_subsets,summarize_history
@@ -41,10 +42,13 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--config',default='configs/history_amount_exploratory.json')
     parser.add_argument('--output',default='outputs/history_amount_exploratory_v1')
+    parser.add_argument('--subjects',nargs='+',help='Smoke check only: fit only these subjects and stop before the summary; use a separate output')
     args=parser.parse_args();cfg=json.loads((ROOT/args.config).read_text());out=ROOT/args.output
+    clip=check_soft_clip_config(cfg.get('soft_clip'))
     source_budget=ROOT/cfg['source_budget_experiment'];base=json.loads((source_budget/'config_snapshot.json').read_text())
     if base['validation_source']!='SE003/Train/last6_characters' or base['policy']!=cfg['policy']:
         raise ValueError('Expected the same Train-only validation and quality policy as the main experiment')
+    if base.get('soft_clip')!=cfg.get('soft_clip'):raise ValueError('soft_clip differs from the source budget experiment')
     source=ROOT/base['source_experiment'];source_cfg=json.loads((source/'config_snapshot.json').read_text())
     trials=pd.read_csv(source/'character_split.csv');subjects=sorted(trials.subject_id.unique())
     if len(subjects)!=10:raise ValueError('Expected all 10 subjects')
@@ -58,6 +62,7 @@ def main():
            source_budget/'subject_results.csv',source/'character_split.csv',source/'epoch_scores.csv',source/'epoch_split.csv',
            source/'features_and_membership.npz',ROOT/'src/bigp3bci_swlda.py',ROOT/'src/bigp3bci_history_amount.py',
            ROOT/'docs/history_amount_exploratory_protocol.md']
+    if clip is not None:paths+=[ROOT/'src/bigp3bci_feature_variants.py',ROOT/'docs/at_robustness_protocol.md']
     hashes={str(p.relative_to(ROOT)):digest(p) for p in paths}
     out.mkdir(parents=True,exist_ok=True)
     frozen=dict(protocol=cfg,features=base['features'],swlda=base['swlda'],character_evidence=base['character_evidence'])
@@ -107,8 +112,19 @@ def main():
     freeze_csv(val_manifest,out/'validation_flash_manifest.csv')
     if len(val_manifest)!=7560 or int(val_manifest.would_keep.sum())!=7340:raise ValueError('Quality mask differs from main experiment')
     truth=trials.set_index('character_key').true_character_index.to_dict();result_rows=[]
-    for subject in subjects:
+    if args.subjects is not None and not set(args.subjects)<=set(subjects):raise ValueError('Unknown subject')
+    folders={r.edf_name:ROOT/r.results_path for r in preprocessing.itertuples()}
+    for subject in sorted(args.subjects or subjects):
         subject_epochs=epochs[epochs.subject_id.eq(subject)]
+        if clip is not None:
+            # AT recomputes window means from the raw filtered epochs; check they reproduce the cache first.
+            raw_epochs,fs=load_raw_epochs(subject_epochs,folders,base['features']['channels'])
+            recomputed,_=window_features(raw_epochs,fs,base['features'])
+            cached=x[subject_epochs.feature_row.to_numpy(int)]
+            if not np.array_equal(np.isfinite(recomputed),np.isfinite(cached)) or not np.allclose(
+                    recomputed[np.isfinite(cached)],cached[np.isfinite(cached)],rtol=0,atol=1e-9):
+                raise ValueError('Raw epochs do not reproduce the cached features: '+subject)
+            raw_position={r:i for i,r in enumerate(subject_epochs.feature_row.to_numpy(int))}
         val=subject_epochs[subject_epochs.character_key.isin(plans[subject]['validation'])].reset_index(drop=True)
         val_ids=val.feature_row.to_numpy(int);val_labels=val.label.map({'non-target':0,'target':1}).to_numpy(int)
         val_mask=val.would_keep.to_numpy(bool)&np.isfinite(x[val_ids]).all(axis=1)
@@ -127,8 +143,14 @@ def main():
             if set(candidate.character_key)&keys:raise ValueError('Validation in fitting')
             train=candidate[candidate.would_keep];train_ids=train.feature_row.to_numpy(int)
             labels=train.label.map({'non-target':0,'target':1}).to_numpy(int)
-            scores=np.full(len(val),np.nan);model=None;start=time.perf_counter()
-            if job.defined:model=fit_swlda(x[train_ids],labels,base['swlda']);scores[val_mask]=score_swlda(model,x[val_ids[val_mask]])
+            scores=np.full(len(val),np.nan);model=None;start=time.perf_counter();clip_arrays={}
+            if job.defined:
+                if clip is None:x_fit,x_val=x[train_ids],x[val_ids]
+                else:
+                    x_fit,x_val,center,scale=soft_clip_window_features(raw_epochs[[raw_position[r] for r in train_ids]],
+                        raw_epochs[[raw_position[r] for r in val_ids]],fs,base['features'],clip)
+                    clip_arrays=dict(soft_clip_center_v=center,soft_clip_scale_v=scale)
+                model=fit_swlda(x_fit,labels,base['swlda']);scores[val_mask]=score_swlda(model,x_val[val_mask])
             predictions=[]
             if model is not None:
                 for key in plans[subject]['validation']:
@@ -140,7 +162,7 @@ def main():
                 temporary=folder/(stem+'.tmp.npz')
                 np.savez_compressed(temporary,weights=model['weights'],intercept=model['intercept'],train_mean=model['train_mean'],
                     train_scale=model['train_scale'],selected_features=model['selected_features'],training_feature_rows=train_ids,
-                    validation_feature_rows=val_ids,validation_scores=scores)
+                    validation_feature_rows=val_ids,validation_scores=scores,**clip_arrays)
                 temporary.replace(npz)
             record=dict(subject_id=subject,H=int(job.H),k=int(job.k),subset_id=job.subset_id,history_files=job.history_files,
                 history_slots=job.history_slots,n_s1=int(job.n_s1),n_s2=int(job.n_s2),history_characters=int(6*job.H),
@@ -156,6 +178,8 @@ def main():
             result_rows.append(record)
             if number%32==0:print(subject,f'{number}/256 subsets/budgets completed',flush=True)
         print(subject,'complete; all 256 combinations/budgets retained',flush=True)
+    if args.subjects is not None:
+        print('Smoke check: subjects',args.subjects,'fitted; no summary is written',flush=True);return
     raw=pd.DataFrame([{key:value for key,value in row.items() if key not in ['predictions','training_character_keys']} for row in result_rows])
     raw.to_csv(out/'subset_results.csv',index=False)
     prediction_rows=[dict(subject_id=r['subject_id'],H=r['H'],k=r['k'],subset_id=r['subset_id'],**p) for r in result_rows for p in r['predictions']]
@@ -171,7 +195,9 @@ def main():
         elif r.H==3 and r.n_s1==3:scheme='history_se001_plus_current'
         elif r.H==3 and r.n_s2==3:scheme='history_se002_plus_current'
         if scheme:
-            ref=main[main.subject_id.eq(r.subject_id)&main.scheme.eq(scheme)&main.k.eq(r.k)].iloc[0]
+            ref=main[main.subject_id.eq(r.subject_id)&main.scheme.eq(scheme)&main.k.eq(r.k)]
+            if clip is not None and not len(ref):continue  # the AT budget run has only the seven protocol cells
+            ref=ref.iloc[0]
             np.testing.assert_allclose(r.flash_roc_auc,ref.flash_roc_auc,atol=1e-12)
             np.testing.assert_allclose(r.character_accuracy,ref.accuracy,atol=1e-12)
             checks.append(dict(subject_id=r.subject_id,H=r.H,k=r.k,scheme=scheme,main_result_reproduced=True))
