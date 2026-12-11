@@ -7,6 +7,10 @@ The Test split holds the Static, Dyn and DynBigram conditions. Scripts call
 The single exception is ``scripts/run_test_evaluation.py`` (docs/test_evaluation_plan.md). It may
 read SE003 Test/Static and Test/Dyn only, through ``test_edf_paths`` and ``require_test_edf``,
 and only with an explicit confirmation flag. DynBigram, other sessions and Train paths are refused.
+
+A second, post hoc reader was added on 2026-12-10 after that run (docs/test_history_amount_plan.md):
+``scripts/run_test_history_amount.py`` reads only the SE003 static epochs the final evaluation saved,
+checks them with ``require_test_record`` and the same confirmation flag, and opens no Test EDF.
 """
 from pathlib import Path
 
@@ -18,6 +22,8 @@ TEST_SPLIT='Test'
 TEST_CONDITIONS={'static':'Static','dyn':'Dyn'}
 TEST_SESSIONS=frozenset({'SE003'})
 TEST_EVALUATION_SCRIPT='scripts/run_test_evaluation.py'
+TEST_HISTORY_AMOUNT_SCRIPT='scripts/run_test_history_amount.py'
+TEST_READER_SCRIPTS=frozenset({TEST_EVALUATION_SCRIPT,TEST_HISTORY_AMOUNT_SCRIPT})
 
 
 def require_train_edf(path):

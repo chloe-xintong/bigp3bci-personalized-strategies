@@ -1,0 +1,26 @@
+{
+  "experiment": "test_history_amount_v1",
+  "plan": "docs/test_history_amount_plan.md",
+  "status": "post hoc, decided 2026-12-10 after the single Test run; a second, unplanned use of SE003 Test static",
+  "condition": "static",
+  "policy": "A",
+  "families": {
+    "swlda": {"models": "outputs/history_amount_exploratory_v1", "kind": "swlda_history"},
+    "eegnet": {"models": "outputs/eegnet_history_amount_v1", "kind": "eegnet_history", "device": "cpu"}
+  },
+  "first_test_run": "outputs/test_evaluation_v1",
+  "first_test_config": "configs/test_evaluation.json",
+  "first_test_columns": {"swlda_mask": "swlda_a|current_only|3|-1", "eegnet_mask": "eegnet_a|current_only|3|0"},
+  "anchor_models": [
+    ["swlda_a", "current_only", 3, -1],
+    ["swlda_a", "history_plus_current", 12, -1],
+    ["eegnet_a", "current_only", 3, 0],
+    ["eegnet_a", "history_plus_current", 12, 0]
+  ],
+  "reconstruction_tolerance": 1e-6,
+  "statistics": {"replicates": 10000, "seed": 20261126, "interval": "percentile 95%, subject bootstrap, fresh generator per estimate"},
+  "outputs": {
+    "check": "outputs/test_history_amount_check_v1",
+    "test": "outputs/test_history_amount_v1"
+  }
+}
