@@ -1,4 +1,4 @@
-# Test 评估结果（2026-12-10）
+# 正式 Test 评估结果（2026-12-10）
 
 规则见 [`test_evaluation_plan.md`](test_evaluation_plan.md)（计划、代码和模型清单冻结于 `f370b56`，盘点清单提交于 `f567dc0`）。正式运行只做了一次：
 
@@ -10,14 +10,19 @@ python scripts/run_test_evaluation.py run --confirm-test-read
 
 **Static 已看过。** 早先的实验读过 Test/Static 的数据（见计划中“Test 的接触史”），所以 Static 上的主分析不是盲的。Dyn 的 EEG 在本次运行之前从未读取过，是盲的核对。
 
+文档说明（2026-12-11）：本页只报告冻结的正式评估。随后历史数据量模型复用了保存的
+Static epoch，属于事后分析、Test 的第二次使用，单列于
+[`test_history_amount_results.md`](test_history_amount_results.md)，不并入本页的判定格数。
+策略 C 始终为 A 加眨眼重叠规则，不含 B 的幅度阈值；计划中对应文字的更正不改变执行结果。
+
 ## 结论
 
-1. **结论 1（EEGNet 高于 SWLDA）在 Test 上复现。**
-   - Static：A 下 7 格中 6 格复现（T1），AT 下 7 格全部复现（T3）。
+1. **EEGNet−SWLDA 的多数可判定格在正式 Test 评估中复现。**
+   - Static（此前已看过）：A 下 7 格中 6 格复现（主要比较 T1），AT 下 7 格全部复现（次要比较 T3）。
    - Dyn：T1 和 T3 各 7 格中 5 格复现。
    - 没有复现的格都是“未确认”：方向相同，区间下限略低于 0。没有任何一格方向相反。
    - 两种条件下都未确认的格只有一个：A 下的仅当前 k=6。Static 为 +0.018 [−0.001, +0.036]，Dyn 为 +0.018 [−0.001, +0.036]。
-2. **结论 2（当天校准少时，历史数据帮助最大）中可判定的格全部复现。**
+2. **历史＋当前−仅当前的可判定格全部复现。**
    - 可判定的格是：SWLDA A 的 k=3 和 k=6，以及 SWLDA AT 的 k=3。它们在 Static 和 Dyn 上都复现。
    - 其余 9 格在 Train 验证中区间已含 0，按规则不判定。这 9 格在 Test 上的平均差全部为正。
    - EEGNet 在 k=3 时，Test 区间在两种条件下都不含 0。但 Train 上的区间含 0，因此只作描述。
@@ -26,12 +31,12 @@ python scripts/run_test_evaluation.py run --confirm-test-read
    - Static 上 SWLDA AT 的历史＋当前 k=3 区间不含 0，但差只有 −0.005。
 4. **Test 的 AUC 比验证集低。**
    - 同一模型的 Static Test AUC 比其 Train 验证 AUC 低 0.015 到 0.033（T5）。
-   - SWLDA 和 EEGNet 下降的幅度相近，所以两者的差没有受到影响。
+   - SWLDA 和 EEGNet 下降的幅度相近，EEGNet−SWLDA 在全部格中仍为正，但效应量和区间相对验证集有所变化。此范围只描述 Static，不适用于 Dyn。
 5. **v3 策略：C 比 A 和 B 差，在 Test 上复现。**
    - Static 字符准确率：A 78.2%，B 74.8%，C 63.9%，A8 73.9%。
    - C−A 和 C−B 复现。B−A 和 A8−A 在 Train 上不显著，按规则只描述。
 
-判定汇总（T1–T3，每个条件 26 格）：
+判定汇总（T1–T3，每个条件 26 格，包含主要与次要比较；这些格复用相同被试和字符，并非独立重复实验）：
 
 | 条件 | 复现 | 未确认 | 不一致 | 不判定（Train 区间含 0） |
 |---|---|---|---|---|

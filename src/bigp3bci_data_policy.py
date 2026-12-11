@@ -1,10 +1,10 @@
-"""Test-set policy: every analysis reads Train EDFs only, except the one final Test evaluation.
+"""Test-set policy: development uses Train; formal and post hoc Test readers are restricted.
 
 bigP3BCI stores recordings as <study>/<subject>/<session>/<split>/<condition>/<file>.edf.
 The Test split holds the Static, Dyn and DynBigram conditions. Scripts call
 ``require_train_edf`` before opening an EDF or trusting a cached processing record.
 
-The single exception is ``scripts/run_test_evaluation.py`` (docs/test_evaluation_plan.md). It may
+The formal EDF reader is ``scripts/run_test_evaluation.py`` (docs/test_evaluation_plan.md). It may
 read SE003 Test/Static and Test/Dyn only, through ``test_edf_paths`` and ``require_test_edf``,
 and only with an explicit confirmation flag. DynBigram, other sessions and Train paths are refused.
 

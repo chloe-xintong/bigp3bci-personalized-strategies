@@ -8,7 +8,11 @@ under a frozen protocol.
 
 For an overview of all analyses and findings, see the [project report](docs/project_report.md).
 
-All analyses use Train EDFs. The Test split was held out and read once, for the final evaluation ([results](docs/test_evaluation_results.md); see [Test-set policy](#test-set-policy)).
+Model fitting uses Train data only. The formal Test evaluation ran once under a frozen plan:
+Static had been seen in an earlier experiment, while Dyn was unseen before the formal run. A later
+history-amount analysis reused saved Static epochs after the formal results were seen; it is post hoc,
+a second use of Test ([formal results](docs/test_evaluation_results.md),
+[post hoc results](docs/test_history_amount_results.md); see [Test-set policy](#test-set-policy)).
 
 ![Character accuracy by rejection strategy](docs/figures/character_accuracy_by_strategy.png)
 
@@ -20,15 +24,17 @@ Validation accuracy: A 78.9%, B 76.7%, C 68.9% (180 characters).*
 
 | Analysis | Notebook | Main finding (validation flash ROC-AUC unless stated) |
 |---|---|---|
-| Epoch rejection A/B/C, all StudyF (v3) | [06](notebooks/06_swlda_comparison.ipynb) | Character accuracy A 78.9%, B 76.7%, C 68.9%; adding rejection rules lowered accuracy |
+| Epoch rejection A/B/C, all StudyF (v3) | [06](notebooks/06_swlda_comparison.ipynb) | Character accuracy A 78.9%, B 76.7%, C 68.9%; C is below A and B, while B versus A is not significant |
 | Calibration budget | [07](notebooks/07_swlda_calibration_budget.ipynb) | History S1+S2 alone (k=0) 0.809; current only rises from 0.749 (k=3) to 0.820 (k=12); history + current 0.823 at k=3 and 0.832 at k=12 |
 | Historical data amount | [08](notebooks/08_history_amount_exploratory.ipynb) | Gains from history are largest at small k and flatten after about 18 historical characters (exploratory) |
 | Euclidean alignment | [09](notebooks/09_ea_sensitivity.ipynb) | Macro B−A +0.001 / +0.005 / +0.007 at k=3/6/12, all intervals include 0; F_07 +0.04 to +0.07 (exploratory) |
-| Blink sensitivity | — | Character accuracy A 78.9%, A8 (8 channels) 80.6%, AT (tanh soft clip) 79.4%; F_05 stays at 18/18, so A's accuracy is mainly P300 (see [protocol](docs/blink_sensitivity_protocol.md)) |
+| Blink sensitivity | — | Character accuracy A 78.9%, A8 (8 channels) 80.6%, AT (tanh soft clip) 79.4%; F_05 stays at 18/18; these checks reduce concern about large frontal artifacts but do not exclude blink contributions (see [protocol](docs/blink_sensitivity_protocol.md)) |
 | EEGNet calibration budget | [10](notebooks/10_eegnet.ipynb) | EEGNet above SWLDA at every budget: +0.052 at current-only k=3 (0.801 vs 0.749), +0.026 at history + current k=12 (0.857 vs 0.832); all subject-bootstrap intervals exclude 0 (see [protocol](docs/eegnet_protocol.md)) |
 | EEGNet historical data amount | [10](notebooks/10_eegnet.ipynb) | EEGNet above SWLDA on the same subsets in all 27 H × k cells (+0.022 to +0.052); six history files add +0.054 at k=3 and +0.012 at k=12; EEGNet keeps gaining beyond three files at k ≤ 6 (exploratory) |
 | AT robustness (secondary) | [11](notebooks/11_at_robustness.ipynb) | With tanh soft clipping, EEGNet stays above SWLDA in all 7 budget and 27 history cells; history + current − current only holds for SWLDA at k=3 and weakens at k=6 (interval includes 0); AT moves cell AUCs by at most 0.005 (see [results](docs/at_robustness_results.md)) |
-| Test evaluation (SE003, run once) | [12](notebooks/12_test_evaluation.ipynb) | Saved models scored on Test/Static (primary, previously seen) and Test/Dyn (blind check): EEGNet > SWLDA replicates in 13 of 14 Static cells (A and AT), with none reversed; history + current − current only replicates for SWLDA at k=3 and k=6; v3 C below A and B replicates (character accuracy A 78.2%, B 74.8%, C 63.9%); Test AUC about 0.02 below validation (see [results](docs/test_evaluation_results.md)) |
+| Formal Test evaluation (SE003, one formal run) | [12](notebooks/12_test_evaluation.ipynb) | On previously seen Static, EEGNet > SWLDA replicates in 6/7 primary A cells and 7/7 secondary AT cells; blind Dyn gives 5/7 for each, none reversed. Three eligible SWLDA history comparisons replicate on both conditions; C below A and B replicates on Static ([results](docs/test_evaluation_results.md)) |
+| Individual differences (exploratory) | [summary](notebooks/individual_differences/09_individual_differences_updated_summary.ipynb) | At k=3, 9/10 subjects gain with SWLDA; the within-class fluctuation gap correlates with gain (Spearman ρ=+0.709). Candidate marker in the same cohort, not a validated prediction rule ([report](docs/individual_differences_report.md)) |
+| Test historical data amount (post hoc, second use of Test) | — | Saved SE003 Static epochs scored by 3,900 Train models; the committed figure shows larger history gains at small k and EEGNet above matched-subset SWLDA in all 27 cells. Descriptive only ([results](docs/test_history_amount_results.md)) |
 
 ## Repository layout
 
@@ -38,7 +44,7 @@ src/        reusable modules (data policy, preprocessing, QC, blink detection, S
 scripts/    run_*  -> run an experiment and write outputs/<name>/
             build_*_notebook.py -> regenerate the matching report notebook
             plot_* / audit_* -> redraw figures / independently check saved results
-notebooks/  report notebooks 01–09 and appendix A1, read from outputs/
+notebooks/  notebooks 01–12, individual_differences/ analyses and appendix A1
 learning/   MNE tutorial notebook (not part of the analysis)
 tests/      unittest suite
 docs/       protocols, experiment log, detector freeze note, figures shown here
@@ -79,18 +85,29 @@ python -m unittest discover -s tests -v
 
 ## Test-set policy
 
-Analyses read Train EDFs only (`<subject>/<session>/Train/CBCol/*.edf`). The Test split (Static, Dyn,
-DynBigram) is held out for the final evaluation. Scripts check every EDF and cached processing record
-with `src/bigp3bci_data_policy.py`, and `tests/test_data_policy.py` fails if code names a Test-split
-folder. Two earlier exceptions are recorded in [`docs/experiment_log.md`](docs/experiment_log.md): the
-raw-data inspection (notebook 01) read Test EDF headers and state channels to count characters, and a
-Static experiment read Test/Static data; its outputs were deleted. The history-amount and EA analyses
-were run after those results had been seen and are labelled exploratory.
+Development runners require Train EDFs (`<subject>/<session>/Train/CBCol/*.edf`) and verify cached
+provenance with `src/bigp3bci_data_policy.py`. The tests check Test-split references and permitted
+reader entry points. The access history in [`docs/experiment_log.md`](docs/experiment_log.md) is:
 
-The final evaluation followed [`docs/test_evaluation_plan.md`](docs/test_evaluation_plan.md), frozen at `f370b56` before
-any Test EEG was read. Only `scripts/run_test_evaluation.py` may read Test, limited to SE003 Static and Dyn
-and only with `--confirm-test-read`. It ran once (2026-12-10, `outputs/test_evaluation_v1`); results are
-in [`docs/test_evaluation_results.md`](docs/test_evaluation_results.md).
+1. Raw inventory (notebook 01) read Test headers and state channels, not EEG. An early Static experiment
+   also read Test/Static EEG and its results were seen; its outputs were deleted. Static therefore
+   cannot be described as an unseen holdout throughout development. The history-amount, EA and
+   cross-subject analyses are exploratory.
+2. The formal evaluation followed [`docs/test_evaluation_plan.md`](docs/test_evaluation_plan.md),
+   frozen at `f370b56` before EEG was read for that evaluation. It ran once on 2026-12-10, using SE003
+   Static (primary condition, previously seen) and Dyn (blind before this run). Only
+   `scripts/run_test_evaluation.py` may list and open these Test EDFs, with `--confirm-test-read`.
+   Results are in [`docs/test_evaluation_results.md`](docs/test_evaluation_results.md).
+3. On 2026-12-11, `scripts/run_test_history_amount.py` used saved SE003 Static epochs with the same
+   confirmation flag and verified provenance. It opens no Test EDF and fits nothing on Test, but this
+   still counts as Test reuse. It was decided after the formal results were seen and is labelled
+   **post hoc, second use of Test** relative to the formal run; the earlier Static exposure remains
+   part of the history. Its [plan](docs/test_history_amount_plan.md) and
+   [results](docs/test_history_amount_results.md) are separate from the formal verdicts.
+
+The current Test analyses use SE003 only and do not use DynBigram. The individual-differences analysis
+uses Train data only. Document corrections dated 2026-12-11 clarify this history and C = A + blink
+overlap (no 150 µV ceiling); they do not change frozen run code or comparison rules.
 
 ## Notebooks
 
@@ -107,7 +124,8 @@ in [`docs/test_evaluation_results.md`](docs/test_evaluation_results.md).
 | [09](notebooks/09_ea_sensitivity.ipynb) | Session-wise Euclidean alignment sensitivity (exploratory) | `run_ea_sensitivity.py`, `configs/ea_sensitivity.json` |
 | [10](notebooks/10_eegnet.ipynb) | EEGNet calibration budget; EEGNet historical data amount (exploratory); fixed epochs vs inner validation | `build_eegnet_notebook.py`; runs: `run_eegnet_calibration_budget.py`, `run_eegnet_history_amount.py`, [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md) |
 | [11](notebooks/11_at_robustness.ipynb) | AT (tanh soft clip) robustness, secondary | `build_at_robustness_notebook.py`; summary: `summarize_at_robustness.py`, [`docs/at_robustness_protocol.md`](docs/at_robustness_protocol.md) |
-| [12](notebooks/12_test_evaluation.ipynb) | Test evaluation (SE003, run once) | `build_test_evaluation_notebook.py`; run: `run_test_evaluation.py`, [`docs/test_evaluation_plan.md`](docs/test_evaluation_plan.md) |
+| [12](notebooks/12_test_evaluation.ipynb) | Formal Test evaluation (SE003, one formal run) | `build_test_evaluation_notebook.py`; run: `run_test_evaluation.py`, [`docs/test_evaluation_plan.md`](docs/test_evaluation_plan.md) |
+| [individual differences](notebooks/individual_differences/09_individual_differences_updated_summary.ipynb) | Exploratory history-benefit associations and sensitivity checks | [report and notebook links](docs/individual_differences_report.md) |
 | [A1](notebooks/A1_continuous_eeg_manual_qc.ipynb) | Appendix: continuous EEG manual QC record | interactive (Qt) |
 
 Notebooks 01–04 and 06 combine related reports: the main result comes first and earlier experiments
@@ -267,8 +285,9 @@ A/B/C models and their character predictions exactly. Correct characters out of 
 
 Paired with A: A8 is correct on 7 characters that A misses and misses 4 that A gets (exact binomial
 p = 0.55); for AT the counts are 3 and 2 (p = 1.0). Both conditions stay close to A, and F_05 keeps
-18/18 in both, so under the protocol's pre-specified rule A's accuracy comes mainly from the P300 and A
-remains the main design. F_25 loses two characters with A8, both in SE001 (6 → 4); with 18 validation
+18/18 in both. These checks reduce concern about dependence on large frontal artifacts, and A remains
+the main design. They do not establish equivalence or identify the physiological source of the scores;
+the original protocol's stronger attribution is qualified in its dated reporting note. F_25 loses two characters with A8, both in SE001 (6 → 4); with 18 validation
 characters per subject one character is 5.6 points, so this is descriptive only. Limits from the
 protocol: AT reduces amplitude but not timing, and A8 still includes Fz.
 
@@ -309,7 +328,8 @@ subject-bootstrap 95% interval in the shaded row.*
 
 EEGNet-8,2 follows the [protocol](docs/eegnet_protocol.md) frozen at `c1f7398` and reuses the
 SWLDA calibration-budget design exactly: same policy-A epochs from `outputs/swlda_all_studyf_v3`, same
-training characters, and the same last six SE003 Train characters as fixed validation, evaluated once.
+training characters, and the same last six SE003 Train characters as report-only validation for each
+fitted model; the set is reused across comparisons.
 Schemes are current only (k = 3, 6, 12) and history S1+S2 + current (k = 0, 3, 6, 12), each with 5
 seeds: 350 models. Input is all 16 channels × 205 samples in µV, standardized per channel with
 training-epoch statistics only. Training uses Adam (1e-3), batch 64 and class-weighted cross-entropy on
@@ -335,8 +355,10 @@ ROC-AUC, paired difference with subject-bootstrap 95% interval, and correct vali
 EEGNet is higher at every budget and the gain is largest with the least current data (k = 3). Character
 accuracy is secondary and descriptive; many subjects are at 6/6 with both models. EEGNet's weighted
 log-loss is lower for every subject (0.40–0.52 against SWLDA's 0.74–0.93 after its Platt step), but
-SWLDA is above ln 2 there, so this mostly reflects calibration that does not transfer across sessions
-rather than better ranking. Within EEGNet, history + current minus current only is +0.038 / +0.021 /
+this does not isolate a calibration advantage. EEGNet uses class-weighted training loss, while SWLDA's
+Platt sigmoid is fitted under the natural training prior; the evaluation metric weights classes equally.
+Discrimination and calibration both affect log-loss, and a common-prior calibration assessment would be
+needed to compare calibration specifically. Within EEGNet, history + current minus current only is +0.038 / +0.021 /
 +0.012 AUC at k = 3 / 6 / 12, with 8–9 of 10 subjects higher, and every interval includes 0.
 
 ![EEGNet vs SWLDA per subject](docs/figures/eegnet_calibration_budget_subjects.png)
@@ -381,7 +403,8 @@ Everything else follows the [EEGNet protocol](docs/eegnet_protocol.md) except th
 cost down, there is no inner validation: each model trains a fixed E_k = 78 / 87 / 80 / 84 epochs for
 k = 0 / 3 / 6 / 12. E_k is the median of the 50 history + current epoch counts of the main run, rounded
 half up. It was fixed in the protocol before any training here and comes only from inner folds on
-calibration data. Validation is the same last six SE003 Train characters, evaluated once. SWLDA values
+calibration data. Each fitted model is evaluated on the same final six SE003 Train characters, reused
+across the reported comparisons. SWLDA values
 are the notebook 08 models for the same subsets. Implementation:
 `scripts/run_eegnet_history_amount.py`, `configs/eegnet_history_amount.json`.
 
@@ -449,7 +472,7 @@ One reading: with only a few characters per inner fold, the validation log-loss 
 its best value early. For F_07, the folds also mix sessions that disagree with each other. A single
 median epoch count avoids these early stops but cannot adapt to the subject. This was observed after the
 run, so it changes no rule. The main protocol, and the AT analysis planned next, keep inner validation.
-The main-run EEGNet results should be read as somewhat conservative.
+This suggests sensitivity to the stopping rule; better generalization of fixed E_k requires independent evaluation.
 
 Checks (independent audit): all 1,350 jobs have their model, flash and history files. For every job:
 - the subset and history files match the plan;
@@ -462,6 +485,37 @@ Macro means and paired differences recomputed from the job files match the summa
 seed-0 smoke run (27 models) and the full run give identical flash probabilities and weights. The run
 took 195 CPU-hours (about 8.5 h with 24–25 processes); the one job cut off when the launcher's session
 ended was rerun alone.
+
+### Individual differences in history benefit (exploratory)
+
+![Individual history gains and their association with EEG fluctuation](docs/figures/individual_differences_auc_gain.png)
+
+At k=3, SWLDA history gains range from −0.091 (F_07) to +0.127 (F_03); 9/10 subjects improve. The
+current-minus-historical within-class fluctuation gap uses historical and calibration characters only
+and correlates with gain (Spearman ρ=+0.709). Correlations are +0.382 at k=6 and +0.491 at k=12.
+On the same eight subjects with complete stricter-QC features, correlations stay positive under A, B
+and C (+0.643/+0.548/+0.571); the original model outcomes remain fixed.
+
+This is an association explored in the same ten subjects. The adjusted leave-one-subject-out analysis
+requires knowing Current-only validation AUC; it is not a prospective calibration-only prediction
+rule. Independent subjects are needed. See the [report](docs/individual_differences_report.md) and
+[summary notebook](notebooks/individual_differences/09_individual_differences_updated_summary.ipynb).
+
+### Historical data amount on Test (post hoc, second use of Test)
+
+![Test Static history curves, post hoc second use of Test](docs/figures/test_history_amount_auc.png)
+
+After seeing the formal Test results, 2,550 saved SWLDA and 1,350 fixed-E_k EEGNet models were scored
+on saved SE003 Static epochs under A. No Test EDF was reopened and no Test parameter was fitted.
+The log records exact reconstruction of all 3,900 Train-validation models and all 40 Test anchors.
+The committed figure shows larger gains from history at small k, flatter curves at k=12, and EEGNet
+above SWLDA on matched subsets in all 27 cells, with the displayed difference intervals above 0.
+
+This is descriptive, post hoc reuse, not an extension of the formal replication counts. The intervals
+compare EEGNet with SWLDA, not H with H0. The fixed-E_k endpoints differ from the formal evaluation's
+inner-validation models. This checkout has the figure and log but no source CSVs for a fresh numeric
+audit; see [results and limitations](docs/test_history_amount_results.md) and
+[plan](docs/test_history_amount_plan.md). No calibration equivalence or user-time saving is established.
 
 ### AT robustness (secondary)
 
@@ -584,14 +638,18 @@ and 3,470/6,048 non-target flashes; F_25 in 275/756 and 2,109/6,048.
 | `session_drift_descriptive.json` | `check_session_drift.py` | `outputs/session_drift_descriptive_v1` |
 | `history_amount_exploratory.json` | `run_history_amount_exploratory.py` | `outputs/history_amount_exploratory_v1` |
 | `ea_sensitivity.json` | `run_ea_sensitivity.py` | `outputs/ea_sensitivity_v1` |
+| `test_evaluation.json` | `run_test_evaluation.py` (formal evaluation, completed) | `outputs/test_evaluation_v1` |
+| `test_history_amount.json` | `run_test_history_amount.py` (post hoc second use, completed) | `outputs/test_history_amount_v1` |
 
 ### Documents
 
 - [`docs/history_amount_exploratory_protocol.md`](docs/history_amount_exploratory_protocol.md), [`docs/ea_sensitivity_protocol.md`](docs/ea_sensitivity_protocol.md), [`docs/blink_sensitivity_protocol.md`](docs/blink_sensitivity_protocol.md): rules fixed before each exploratory or sensitivity run.
 - [`docs/eegnet_protocol.md`](docs/eegnet_protocol.md): EEGNet rules, frozen at `c1f7398` before the first training run.
 - [`docs/at_robustness_protocol.md`](docs/at_robustness_protocol.md), [`docs/at_robustness_results.md`](docs/at_robustness_results.md): AT robustness rules (frozen at `348953d`, E_k added at `b630f75`) and results.
-- [`docs/project_report.md`](docs/project_report.md): project report summarizing every analysis, the Test evaluation and the limitations (English).
-- [`docs/test_evaluation_plan.md`](docs/test_evaluation_plan.md), [`docs/test_evaluation_results.md`](docs/test_evaluation_results.md): Test evaluation plan (frozen at `f370b56`) and results of the single run.
+- [`docs/project_report.md`](docs/project_report.md): project report including individual differences, formal Test evaluation, post hoc Test history curves and limitations (English).
+- [`docs/test_evaluation_plan.md`](docs/test_evaluation_plan.md), [`docs/test_evaluation_results.md`](docs/test_evaluation_results.md): formal Test plan (frozen at `f370b56`) and results of one formal run; Static previously seen, Dyn blind before the run.
+- [`docs/test_history_amount_plan.md`](docs/test_history_amount_plan.md), [`docs/test_history_amount_results.md`](docs/test_history_amount_results.md): post hoc history-amount Test plan and descriptive results, second use of Test relative to the formal run.
+- [`docs/individual_differences_report.md`](docs/individual_differences_report.md): exploratory associations between EEG features and subject-level history benefit, with sensitivity checks and notebook links.
 - [`docs/blink_detector_freeze.md`](docs/blink_detector_freeze.md): frozen detector version, parameters and development files.
 - [`docs/experiment_log.md`](docs/experiment_log.md): date, commit and Test access of every run.
 - [`docs/reorganization_checklist.md`](docs/reorganization_checklist.md): repository reorganization plan.

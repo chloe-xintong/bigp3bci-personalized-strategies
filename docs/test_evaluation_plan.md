@@ -1,10 +1,19 @@
-# Test 评估计划（2026-12-10 冻结；冻结前未读取任何 Test 文件）
+# 正式 Test 评估计划（2026-12-10 冻结；Static 此前已看过）
 
-本计划在读取任何 Test EEG 之前写定。范围已于 2026-12-10 确认；代码完成并经确认后，与配置一起提交，提交即冻结。提交后不再根据 Test 结果修改。Test 只运行一次。
+本计划在本次正式评估读取 Test EEG 之前写定。范围已于 2026-12-10 确认；代码完成并经确认后，与配置一起提交，提交即冻结。正式评估只运行一次；此处不表示 Static 在此前从未被使用。
+
+**文档更正与范围说明（2026-12-11）**：本次只修正 Test 接触史和策略 C 的文字，冻结方案以
+`f370b56` 为准，没有改动运行代码、阈值、模型清单、比较或判定规则。原文把 C 误写成
+“B 加眨眼规则”；训练脚本的断言和正式评估调用的 `evaluate_policies` 均定义 C 为
+“A 加眨眼规则”，不含 B 的 150 µV 上限。正式评估之后另有历史数据量的事后分析，复用了
+保存的 Static epoch，见 [`test_history_amount_plan.md`](test_history_amount_plan.md) 和
+[`test_history_amount_results.md`](test_history_amount_results.md)；它不属于本冻结计划。
 
 ## 目的
 
-用 Test 数据检验 Train 内验证得到的主要结论能否复现。Test 数据从未参与任何选择。不在 Test 上选模型、调参、挑方案或挑被试。
+用 Test 数据检验 Train 内验证得到的主要结论能否复现。模型拟合和内部 checkpoint 选择只用
+Train；本次正式评估不在 Test 上选模型、调参、挑方案或挑被试。此前 Static 的结果已经看过，
+因此不能把整个开发过程描述为对 Static 完全盲的独立验证。
 
 ## Test 的接触史（如实记录）
 
@@ -12,9 +21,9 @@
 
 - notebook 01 读取过 Test EDF 的文件头和状态通道，用于统计字符数；没有读取 EEG。
 - 早先的 Static 实验读取过 Test/Static 的数据，结果已经看过，输出已按要求删除。
-- Dyn 和 DynBigram 的 EEG 从未读取过。
+- 在本次正式运行之前，Dyn 和 DynBigram 的 EEG 从未读取过。
 
-**由此，主分析不是盲的。** 主分析用 Static，是用户的决定（2026-12-10）。Static 的数据在早先的实验中看过，所以所有 Static 结果都标注“Static 已看过”。Dyn 从未读取过，作为盲的核对。
+**由此，主分析不是盲的。** 主分析用 Static，是用户的决定（2026-12-10）。Static 的数据在早先的实验中看过，所以所有 Static 结果都标注“Static 已看过”。Dyn 在本次运行前未读取过，作为盲的核对。
 
 ## 范围（已决定）
 
@@ -59,7 +68,7 @@ v3 的模型按被试和 Session 分别训练，各用该 Session 前 12 个 Tra
 - 测试时的拒绝规则与该模型训练时一致：
   - A：只排除基本故障。
   - B：在 A 的基础上，加 150 µV 峰峰值上限。
-  - C：在 B 的基础上，加眨眼重叠规则。用已冻结的眨眼检测器（`docs/blink_detector_freeze.md`）在 Test 上运行，不改任何阈值。
+  - C：在 A 的基础上，加眨眼重叠规则，不含 B 的 150 µV 上限。B 和 C 是对 A 的两个独立扩展。用已冻结的眨眼检测器（`docs/blink_detector_freeze.md`）在 Test 上运行，不改任何阈值。
 - 被排除的 flash 不给分数，处理方式与 v3 相同。
 - 每个模型在它训练时所用的设备上推断：SWLDA、v3 和 EEGNet A 用 CPU；EEGNet A-GPU 和 AT-GPU 用 GPU，确定性设置与训练时相同。全部在 `bigp3bci-gpu` 环境中运行。
 
@@ -75,11 +84,11 @@ v3 的模型按被试和 Session 分别训练，各用该 Session 前 12 个 Tra
   | v3 和 A8 | `epoch_scores.csv` |
 
 - 任一模型不一致，就停下来，不读取 Test。
-- 修订（2026-12-10，读取任何 Test 之前）：第一次核对（`outputs/test_evaluation_reconstruction_v1`，保留作记录）把所有模型都放在 CPU 上推断，GPU 训练的容差预设为 1e-4。结果 CPU 训练的 605 个模型全部精确复现（差为 0），GPU 训练的 EEGNet 在 CPU 上差异最大 8.1e-4，未通过。单独检查确认差异只来自推断设备：在训练时所用设备上推断，两类模型的差都为 0。因此改为每个模型在训练设备上推断，容差统一为 1e-6，核对重跑到 `outputs/test_evaluation_reconstruction_v2`。没有放宽容差。
+- 修订（2026-12-10，本次正式评估读取 Test EEG 之前）：第一次核对（`outputs/test_evaluation_reconstruction_v1`，保留作记录）把所有模型都放在 CPU 上推断，GPU 训练的容差预设为 1e-4。结果 CPU 训练的 605 个模型全部精确复现（差为 0），GPU 训练的 EEGNet 在 CPU 上差异最大 8.1e-4，未通过。单独检查确认差异只来自推断设备：在训练时所用设备上推断，两类模型的差都为 0。因此改为每个模型在训练设备上推断，容差统一为 1e-6，核对重跑到 `outputs/test_evaluation_reconstruction_v2`。没有放宽容差。
 
-**不进入 Test 的分析**
+**不进入本次正式 Test 评估的分析**
 
-历史数据量 H 网格、EA、跨被试 SWLDA，以及 v3 设计下的 AT。AT 已经在 T 组中检验。
+历史数据量 H 网格、EA、跨被试 SWLDA，以及 v3 设计下的 AT。AT 已经在 T 组中检验。历史数据量后来另做了事后分析，见上方的文档说明，不属于本冻结计划。
 
 ## Test 数据与预处理
 
@@ -160,9 +169,9 @@ B − A 和 A8 − A 在 Train 上不显著，只描述。
 
 ## 程序约束
 
-- 只有一处代码会读取 Test：新脚本 `scripts/run_test_evaluation.py`。它必须带 `--confirm-test-read` 参数才会运行。
+- 本冻结计划中只有一处代码会读取 Test EDF：新脚本 `scripts/run_test_evaluation.py`。它必须带 `--confirm-test-read` 参数才会运行。
   - `bigp3bci_data_policy` 新增 `require_test_edf`，只允许读取 SE003 的 Static 和 Dyn，并且只允许这个脚本调用。
-  - `tests/test_data_policy.py` 继续保证其他脚本读不到 Test。
+  - `tests/test_data_policy.py` 继续检查 Test 读取入口；后续事后脚本只允许读取保存的 Static epoch，不打开 Test EDF。
 - 配置文件 `configs/test_evaluation.json` 记录被试、Session、条件、模型来源和比较。重建核对写出 `configs/test_evaluation_models.csv`（所有模型文件的 SHA-256），第 0 步盘点写出 `configs/test_evaluation_inventory.csv`（Test 文件名、SHA-256 和计数）。两者都在冻结时提交；正式运行前逐一核对，任何文件变化都会拒绝运行。
 - 输出写到 `outputs/test_evaluation_v1`。如果目录已经存在，脚本拒绝运行，不覆盖。
 - 正式运行只做一次。如果看到结果后发现了会影响结果的错误，修复后重跑，两次的结果和错误说明都报告。不因为结果不理想而改动任何东西。

@@ -3,9 +3,13 @@
 本计划写于 2026-12-10，在正式的 Test 评估（[`test_evaluation_plan.md`](test_evaluation_plan.md)，结果见 [`test_evaluation_results.md`](test_evaluation_results.md)）运行之后。用户在看过那次结果后，决定把历史数据量的学习曲线也放到 Test 上看。
 
 **这是事后分析，也是对 Test 的第二次使用。**
-- 正式计划规定 Test 只运行一次，历史数据量的子集模型不在当时冻结的模型清单里。
+- 正式计划规定该正式评估运行一次，历史数据量的子集模型不在当时冻结的模型清单里。
 - 本分析在看过第一次 Test 结果之后才决定，因此只作描述，不做复现判定，也不改变正式评估的任何结论。
 - 报告和幻灯片中必须标明“事后分析，Test 的第二次使用”。
+
+文档说明（2026-12-11）：“第二次”指在冻结的正式评估之后再次使用 Test，
+不包括此前已经看过结果的早期 Static 实验，也不表示 Static 总共只被接触过两次。
+运行结果和解读边界见 [`test_history_amount_results.md`](test_history_amount_results.md)。
 
 ## 范围
 
