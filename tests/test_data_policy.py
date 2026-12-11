@@ -6,7 +6,7 @@ import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
 from bigp3bci_data_policy import (require_train_edf,require_train_record,require_test_edf,require_test_record,
-                                  test_edf_paths as list_test_edfs,TEST_EVALUATION_SCRIPT)
+                                  test_edf_paths as list_test_edfs,TEST_EVALUATION_SCRIPT,TEST_READER_SCRIPTS)
 
 DATA=Path('data/raw/bigP3BCI-data/StudyF/F_03/SE001')
 # Lines that mention a Test-split name without reading Test data.
@@ -70,14 +70,24 @@ class DataPolicyTests(unittest.TestCase):
         with self.assertRaises(PermissionError):list_test_edfs('data','F_03','SE003','static')
         with self.assertRaises(ValueError):list_test_edfs('data','F_03','SE001','static',confirm=True)
 
-    def test_only_the_final_evaluation_script_reaches_test_data(self):
-        names=re.compile(r'\b(require_test_edf|require_test_record|test_edf_paths)\b')
+    def test_only_the_final_evaluation_script_lists_test_edfs(self):
+        names=re.compile(r'\b(require_test_edf|test_edf_paths)\b')
         users=set()
         for path in sorted([*ROOT.glob('scripts/*.py'),*ROOT.glob('src/*.py')]):
             relative=path.relative_to(ROOT).as_posix()
             if relative=='src/bigp3bci_data_policy.py':continue
             if names.search(path.read_text(encoding='utf-8-sig')):users.add(relative)
         self.assertEqual(users,{TEST_EVALUATION_SCRIPT})
+
+    def test_only_the_allowed_scripts_reach_test_data(self):
+        # run_test_history_amount.py (post hoc, docs/test_history_amount_plan.md) reads saved epochs only.
+        names=re.compile(r'\b(require_test_edf|require_test_record|test_edf_paths)\b')
+        users=set()
+        for path in sorted([*ROOT.glob('scripts/*.py'),*ROOT.glob('src/*.py')]):
+            relative=path.relative_to(ROOT).as_posix()
+            if relative=='src/bigp3bci_data_policy.py':continue
+            if names.search(path.read_text(encoding='utf-8-sig')):users.add(relative)
+        self.assertEqual(users,set(TEST_READER_SCRIPTS))
 
 
 if __name__=='__main__':unittest.main()
