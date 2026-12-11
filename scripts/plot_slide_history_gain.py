@@ -3,7 +3,8 @@
 Figure 1 (slide_k_equivalence): macro-average flash AUC against current calibration characters k (0-12),
 SWLDA and EEGNet side by side, current only (grey) vs history + current (model colour). The history + current
 k = 0 point is drawn on its own; a dashed line at its height meets the current-only curve where k current
-characters match the history-only model (linear interpolation between neighbouring evaluated k).
+characters match the history-only model (linear interpolation between neighbouring evaluated k); the
+crossing is marked with a small unlabelled point and its value is given in the talk.
 Figure 2 (slide_history_gain_subjects_k3): per-subject history gain at k = 3 (history + current minus
 current only), SWLDA and EEGNet, rows ordered by the SWLDA current-only k = 3 AUC; top row: macro mean and
 95% interval.
@@ -20,7 +21,6 @@ Writes three PNGs to docs/figures and refuses to overwrite any of them.
 """
 from pathlib import Path
 import sys
-import textwrap
 import numpy as np
 import pandas as pd
 import matplotlib
@@ -42,11 +42,9 @@ MODELS = {
     'EEGNet': dict(color='#E69F00', marker='s'),
 }
 CURRENT = dict(color='#7F7F7F', marker='o')
-TEXT, MUTED, ZERO = '#333333', '#595959', '#595959'
+TEXT, ZERO = '#333333', '#595959'
 BAND_ALPHA = .15
 AUC_LABEL = 'Macro-average flash AUC'
-COMMON_NOTE = ('Policy A. Intervals: subject bootstrap 95% (10,000 resamples, percentile). '
-               'AUC is the macro-average flash AUC, not character accuracy.')
 
 
 def load_subject_auc():
@@ -85,8 +83,9 @@ def crossing(curve, level):
     return np.nan
 
 
-def caption(fig, text, width=120):
-    fig.text(.01, .01, textwrap.fill(text, width), fontsize=8, color=TEXT, va='bottom', ha='left')
+def caption(fig, text):
+    """One-line caption at the bottom edge; details go in the talk notes."""
+    fig.text(.01, .015, text, fontsize=8.5, color=TEXT, va='bottom', ha='left')
 
 
 def style_axis(ax):
@@ -110,10 +109,7 @@ def figure_k_equivalence(tables):
         kx = crossing(cur, h0['mean'])
         results[name] = dict(level=float(h0['mean']), crossing=float(kx))
         ax.plot([0, kx], [h0['mean']] * 2, color=color, ls=(0, (4, 3)), lw=1.2, zorder=2)
-        ax.plot([kx, kx], [0, h0['mean']], color=MUTED, ls=(0, (1, 2)), lw=1, zorder=2)
         ax.plot(kx, h0['mean'], 'o', ms=6, mfc='white', mec=TEXT, mew=1.3, zorder=6)
-        ax.text(kx - .25, .575, f'k ≈ {kx:.1f} current\ncharacters match\nhistory only', fontsize=9,
-                color=TEXT, ha='right', va='bottom')
         ax.set_title(name, loc='left', fontsize=12, color=TEXT)
         ax.set_xlim(-.6, K_MAX + .6)
         ax.set_xticks([0, 3, 6, 9, 12])
@@ -125,10 +121,9 @@ def figure_k_equivalence(tables):
     hist_points = tuple(Line2D([0], [0], color=MODELS[m]['color'], lw=0, marker=MODELS[m]['marker'], ms=8,
                                mfc='white', mew=2) for m in tables)
     fig.legend([Line2D([0], [0], color=CURRENT['color'], lw=1.6, marker=CURRENT['marker'], ms=5), hist_lines,
-                hist_points, Line2D([0], [0], color=TEXT, lw=1.2, ls=(0, (4, 3)))],
-               ['Current only', 'History + current (SWLDA / EEGNet)', 'History only, k = 0',
-                'History-only level'],
-               handler_map={tuple: HandlerTuple(ndivide=None, pad=.6)}, ncol=4, frameon=False, fontsize=9,
+                hist_points],
+               ['Current only', 'History + current', 'History only (k = 0)'],
+               handler_map={tuple: HandlerTuple(ndivide=None, pad=.6)}, ncol=3, frameon=False, fontsize=9,
                loc='upper left', bbox_to_anchor=(.06, .945))
     axes[0].set_ylabel(AUC_LABEL)
     low = min(min(summaries(t, s).low.min() for s in ('current_only', 'history_plus_current')) for t in tables.values())
@@ -137,12 +132,9 @@ def figure_k_equivalence(tables):
     for ax in axes:
         ax.set_ylim(axes[0].get_ylim())
     fig.suptitle('History data reduce the current characters needed', x=.01, ha='left', fontsize=13, color=TEXT)
-    caption(fig, 'Train validation set: last 6 characters of each subject\'s SE003 Train session (n = 10 subjects); '
-                 'history = SE001 + SE002 Train, current = first k SE003 Train characters, k = 0-12. Lines: mean over '
-                 'subjects; bands: between-subject spread of the mean (not the paired gain, see slide 10). EEGNet: mean '
-                 'of 5 seeds per subject, evaluated at k = 0, 3, 6, 12 only. The crossing is a linear interpolation '
-                 'between neighbouring evaluated k. ' + COMMON_NOTE, 135)
-    fig.subplots_adjust(left=.07, right=.98, top=.83, bottom=.27, wspace=.08)
+    caption(fig, 'Train validation, k = 0–12, n = 10, policy A; bands: subject bootstrap 95% CI; '
+                 'AUC = macro-average flash AUC.')
+    fig.subplots_adjust(left=.07, right=.98, top=.83, bottom=.17, wspace=.08)
     return fig, results
 
 
@@ -174,7 +166,7 @@ def figure_subject_gain(tables):
                             ha='left', va='center', fontsize=8, color=TEXT)
     ax.axvline(0, color=ZERO, lw=1, zorder=2)
     ax.set_yticks([y_top] + [y_sub[subj] for subj in subjects])
-    ax.set_yticklabels(['Macro mean'] + [f'{subj}   {base[subj]:.3f}' for subj in subjects])
+    ax.set_yticklabels(['Macro mean'] + subjects)
     ax.get_yticklabels()[0].set_fontweight('bold')
     ax.set_ylim(.4, n + 2.5)
     ax.set_xlim(right=.23)
@@ -183,12 +175,8 @@ def figure_subject_gain(tables):
     style_axis(ax)
     ax.legend(frameon=False, loc='lower right', fontsize=9)
     fig.suptitle('Per-subject history gain at k = 3', x=.01, ha='left', fontsize=13, color=TEXT)
-    fig.text(.01, .925, 'Rows ordered by SWLDA current-only AUC at k = 3 (value after the subject ID), lowest first',
-             fontsize=8.5, color=MUTED, ha='left')
-    caption(fig, 'Train validation set (last 6 SE003 Train characters per subject, n = 10), k = 3. Points: each '
-                 'subject\'s flash AUC difference; EEGNet values are the mean of 5 seeds. Top row: macro-average flash '
-                 'AUC difference (diamond) and its subject bootstrap 95% interval. ' + COMMON_NOTE, 112)
-    fig.subplots_adjust(left=.2, right=.97, top=.89, bottom=.17)
+    caption(fig, 'Train validation, k = 3, n = 10; EEGNet = mean of 5 seeds.')
+    fig.subplots_adjust(left=.17, right=.97, top=.92, bottom=.13)
     return fig, dict(summary=summary, gains={k: v.to_dict() for k, v in gains.items()})
 
 
@@ -219,7 +207,7 @@ def figure_validation_vs_test(tables):
                     label=name if st == sets[0] else None)
             text = f'{mean:+.3f} [{low:+.3f}, {high:+.3f}]'
             if low <= 0 <= high:
-                text += '   interval includes 0'
+                text += '   includes 0'
             ax.annotate(text, (high, y), xytext=(6, 0), textcoords='offset points', va='center', fontsize=8.5,
                         color=TEXT, fontweight='bold' if low <= 0 <= high else 'normal')
     ax.axvline(0, color=ZERO, lw=1, zorder=2)
@@ -231,12 +219,10 @@ def figure_validation_vs_test(tables):
     ax.grid(axis='x', color='#E6E6E6', lw=.6)
     style_axis(ax)
     ax.legend(frameon=False, loc='lower right', fontsize=9)
-    fig.suptitle('History gain at k = 3: validation vs frozen-model evaluation', x=.01, ha='left', fontsize=13,
-                 color=TEXT)
-    caption(fig, 'Validation: last 6 SE003 Train characters per subject. Test (Static): the same frozen models scored '
-                 'once on SE003 Static (12 characters per subject; one F_21 character excluded by rule), n = 10 '
-                 'subjects, k = 3. ' + COMMON_NOTE, 118)
-    fig.subplots_adjust(left=.19, right=.97, top=.86, bottom=.34)
+    fig.suptitle('k = 3 history gain: validation vs test', x=.01, ha='left', fontsize=13, color=TEXT)
+    caption(fig, 'Validation: SE003 Train, last 6 characters; test: SE003 Static, frozen models; '
+                 'bars: subject bootstrap 95% CI; policy A.')
+    fig.subplots_adjust(left=.19, right=.97, top=.86, bottom=.25)
     return fig, rows
 
 
@@ -259,7 +245,7 @@ def main():
         print(f'wrote {path.relative_to(ROOT)}')
         if make is figure_k_equivalence:
             for name, v in info.items():
-                print(f"  {name}: history-only AUC {v['level']:.4f}, current-only crossing k = {v['crossing']:.2f}")
+                print(f"  {name}: history-only AUC {v['level']:.4f}, current-only crossing k = {v['crossing']:.2f} (~{v['crossing']:.0f})")
         elif make is figure_subject_gain:
             for name, (m, lo, hi) in info['summary'].items():
                 print(f'  {name}: macro gain {m:+.4f} [{lo:+.4f}, {hi:+.4f}]')

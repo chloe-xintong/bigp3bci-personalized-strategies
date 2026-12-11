@@ -14,16 +14,15 @@ the difference wave from 10,000 subject bootstrap resamples (fixed seed).
 Channel rule: Pz, unless the bootstrap CI of the Pz difference at its 250-500 ms peak includes 0; then
 Cz. The peak is the maximum of the grand-average difference in [250, 500] ms; a maximum on either edge
 is reported as a boundary value and the window is not widened. The window and rule are kept as
-pre-set; because the largest positive difference at Pz falls before 250 ms, the in-window point is
-labelled as the window maximum (not "P300 peak") and the largest positive difference over the whole
-epoch is marked separately when it lies outside the window.
+pre-set. Slide version: the window maximum (dashed) and, when it lies outside the window, the largest
+positive difference over the epoch (dotted) are drawn as unlabelled vertical lines; their values are
+printed here and explained in the talk, not on the figure. Caption is one line.
 
 Writes docs/figures/erp_target_nontarget.png and refuses to overwrite it.
 """
 from pathlib import Path
 import json
 import sys
-import textwrap
 import numpy as np
 import pandas as pd
 import matplotlib
@@ -142,7 +141,7 @@ def main():
     total = np.sum([counts[s] for s in subjects], axis=0)
     print(f'total: {total[0]} target, {total[1]} non-target')
 
-    fig, (top, bottom) = plt.subplots(2, 1, sharex=True, figsize=(7.2, 6.8),
+    fig, (top, bottom) = plt.subplots(2, 1, sharex=True, figsize=(7.2, 6.0),
                                       gridspec_kw=dict(height_ratios=[1.25, 1], hspace=.08))
     for k, style in ((1, NONTARGET), (0, TARGET)):
         subj = means[:, k, c]
@@ -167,15 +166,6 @@ def main():
     print(f'largest positive difference over the epoch: {times[g]:.1f} ms, {diff_mean[g]:.3f} uV, '
           f'outside window={outside}')
 
-    ymin, ymax = bottom.get_ylim()
-    bottom.set_yticks(np.arange(np.ceil(ymin), np.floor(ymax) + 1))
-    bottom.set_ylim(ymin, ymax + .4 * (ymax - ymin))  # headroom for the labels
-    xt = bottom.get_xaxis_transform()
-    bottom.plot(WINDOW_MS, [.97, .97], transform=xt, color='#8C8C8C', lw=1, clip_on=False)
-    for edge in WINDOW_MS:
-        bottom.plot([edge, edge], [.94, .97], transform=xt, color='#8C8C8C', lw=1, clip_on=False)
-    bottom.text(np.mean(WINDOW_MS), .985, f'pre-set window {WINDOW_MS[0]:.0f}–{WINDOW_MS[1]:.0f} ms',
-                transform=xt, ha='center', va='bottom', fontsize=7.5, color='#8C8C8C')
     for ax in (top, bottom):
         ax.axvline(p['latency_ms'], color=TEXT, ls=(0, (4, 3)), lw=1)
         if outside:
@@ -185,26 +175,13 @@ def main():
         ax.set_axisbelow(True)
     bottom.set_xlim(0, 800)
     bottom.set_xticks(np.arange(0, 801, 100))
-    label = f"Max in window: {p['latency_ms']:.0f} ms, {p['amplitude_uv']:.2f} µV"
-    if p['boundary']:
-        label += ' (window boundary)'
-    bottom.text(p['latency_ms'] + 8, .86, label, transform=xt, ha='left', va='top', fontsize=8.5, color=TEXT)
-    if outside:
-        bottom.text(times[g] - 8, .86, f'Largest positive\ndifference:\n{times[g]:.0f} ms, {diff_mean[g]:.2f} µV',
-                    transform=xt, ha='right', va='top', fontsize=8.5, color='#595959')
+    print(f"window maximum: {p['latency_ms']:.1f} ms, {p['amplitude_uv']:.3f} uV, boundary={p['boundary']}")
 
-    caption = (f'Grand-average ERPs at {short}, Train data only (n = {n}). Policy A retained epochs. '
-               '0.5–30 Hz causal bandpass, 60 Hz notch, no baseline correction. Shaded bands: between-subject '
-               'SE (top) and bootstrap 95% CI (bottom). The filter shifts the waveform later than a '
-               'zero-phase filter would, so peak latencies are conservative.')
-    if outside:
-        caption += (f' Dashed line: maximum of the difference inside the pre-set {WINDOW_MS[0]:.0f}–'
-                    f'{WINDOW_MS[1]:.0f} ms window (bracket). Dotted line: the largest positive difference '
-                    f'({times[g]:.0f} ms), which falls before that window; the window was not changed.')
+    caption = f'{short}, Train, n = {n}, policy A, no baseline correction.'
     if chosen != PRIMARY:
-        caption += ' Cz is shown because the Pz peak interval included 0.'
-    fig.text(.01, .005, textwrap.fill(caption, 118), fontsize=8, color=TEXT, va='bottom', ha='left')
-    fig.subplots_adjust(left=.1, right=.97, top=.94, bottom=.23)
+        caption = f'{short} (Pz interval included 0), Train, n = {n}, policy A, no baseline correction.'
+    fig.text(.01, .015, caption, fontsize=8.5, color=TEXT, va='bottom', ha='left')
+    fig.subplots_adjust(left=.1, right=.97, top=.94, bottom=.145)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUT, dpi=200)
     print(f'wrote {OUT.relative_to(ROOT)}')
