@@ -14,9 +14,9 @@ the difference wave from 10,000 subject bootstrap resamples (fixed seed).
 Channel rule: Pz, unless the bootstrap CI of the Pz difference at its 250-500 ms peak includes 0; then
 Cz. The peak is the maximum of the grand-average difference in [250, 500] ms; a maximum on either edge
 is reported as a boundary value and the window is not widened. The window and rule are kept as
-pre-set. Slide version: the window maximum (dashed) and, when it lies outside the window, the largest
-positive difference over the epoch (dotted) are drawn as unlabelled vertical lines; their values are
-printed here and explained in the talk, not on the figure. Caption is one line.
+pre-set. Slide version: only the largest positive difference over the epoch (dotted, when it lies
+outside the window) is drawn, as an unlabelled vertical line; the window maximum is printed here and
+explained in the talk, not drawn. Caption is one line.
 
 Writes docs/figures/erp_target_nontarget.png and refuses to overwrite it.
 """
@@ -167,7 +167,6 @@ def main():
           f'outside window={outside}')
 
     for ax in (top, bottom):
-        ax.axvline(p['latency_ms'], color=TEXT, ls=(0, (4, 3)), lw=1)
         if outside:
             ax.axvline(times[g], color='#8C8C8C', ls=(0, (1, 2)), lw=1)
         ax.spines[['top', 'right']].set_visible(False)
