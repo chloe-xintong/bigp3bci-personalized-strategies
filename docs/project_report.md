@@ -695,12 +695,12 @@ doi:10.1016/j.clinph.2005.06.027
 
 [3] D. J. Krusienski, E. W. Sellers, F. Cabestaing, S. Bayoudh, D. J. McFarland, T. M. Vaughan and
 J. R. Wolpaw, "A comparison of classification techniques for the P300 Speller," *Journal of Neural
-Engineering*, vol. 3, no. 4, pp. 299–305, 2006.
+Engineering*, vol. 3, no. 4, pp. 299–305, 2006. doi:10.1088/1741-2560/3/4/007
 
 [4] G. Townsend, B. K. LaPallo, C. B. Boulay, D. J. Krusienski, G. E. Frye, C. K. Hauser,
 N. E. Schwartz, T. M. Vaughan, J. R. Wolpaw and E. W. Sellers, "A novel P300-based brain–computer
 interface stimulus presentation paradigm: moving beyond rows and columns," *Clinical
-Neurophysiology*, vol. 121, no. 7, pp. 1109–1120, 2010.
+Neurophysiology*, vol. 121, no. 7, pp. 1109–1120, 2010. doi:10.1016/j.clinph.2010.01.030
 
 [5] B. O. Mainsah, L. M. Collins, K. A. Colwell, E. W. Sellers, D. B. Ryan, K. Caves and
 C. S. Throckmorton, "Increasing BCI communication rates with dynamic stopping towards more practical
@@ -725,7 +725,7 @@ brain–computer interfaces," *IEEE Computational Intelligence Magazine*, vol. 1
 
 [10] S. Lu, C. Guan and H. Zhang, "Unsupervised brain computer interface based on intersubject
 information and online adaptation," *IEEE Transactions on Neural Systems and Rehabilitation
-Engineering*, vol. 17, no. 2, pp. 135–145, 2009.
+Engineering*, vol. 17, no. 2, pp. 135–145, 2009. doi:10.1109/TNSRE.2009.2015197
 
 [11] H. He and D. Wu, "Transfer learning for brain–computer interfaces: a Euclidean space data
 alignment approach," *IEEE Transactions on Biomedical Engineering*, vol. 67, no. 2, pp. 399–410, 2020.
@@ -733,7 +733,7 @@ doi:10.1109/TBME.2019.2913914
 
 [12] J. C. Platt, "Probabilistic outputs for support vector machines and comparisons to regularized
 likelihood methods," in A. Smola, P. Bartlett, B. Schölkopf and D. Schuurmans (eds.), *Advances in
-Large Margin Classifiers*. MIT Press, 1999.
+Large Margin Classifiers*. MIT Press, 2000.
 
 [13] B. Efron and R. J. Tibshirani, *An Introduction to the Bootstrap*, Monographs on Statistics and
 Applied Probability 57. Chapman & Hall, 1993.
@@ -747,7 +747,7 @@ brain–computer interfaces," *IEEE Transactions on Pattern Analysis and Machine
 vol. 33, no. 3, pp. 433–445, 2011. doi:10.1109/TPAMI.2010.125
 
 [16] M. Jas, D. A. Engemann, Y. Bekhti, F. Raimondo and A. Gramfort, "Autoreject: automated artifact
-rejection for MEG and EEG data," *NeuroImage*, vol. 159, pp. 417–429, 2017.
+rejection for MEG and EEG data," *NeuroImage*, vol. 159, pp. 417–429, 2017. doi:10.1016/j.neuroimage.2017.06.030
 
 [17] D. J. Krusienski, E. W. Sellers, D. J. McFarland, T. M. Vaughan and J. R. Wolpaw, "Toward enhanced
 P300 speller performance," *Journal of Neuroscience Methods*, vol. 167, no. 1, pp. 15–21, 2008.
