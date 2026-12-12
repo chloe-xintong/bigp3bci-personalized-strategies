@@ -1,6 +1,6 @@
 # Toward Personalized P300 BCI Decoding
 
-Development pipeline for the bigP3BCI dataset (StudyF, row/column P300 speller): causal
+Development pipeline for the bigP3BCI dataset (StudyF, checkerboard-paradigm P300 speller): causal
 preprocessing, epoch-level quality control, blink-candidate detection, and a project-owned SWLDA
 classifier. The analyses ask how epoch rejection, current-session calibration data and historical
 sessions affect decoding, as groundwork for personalized models, and compare SWLDA with EEGNet-8,2
