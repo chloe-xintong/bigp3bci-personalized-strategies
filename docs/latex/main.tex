@@ -1,0 +1,670 @@
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[section]{placeins}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../figures/}}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\uV}{\textmu V}
+
+\title{Toward Personalized P300 BCI Decoding: Epoch Rejection, Calibration Budget and Historical Data in bigP3BCI StudyF}
+\author{Author Name\\Course name}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+P300 spellers let people with severe motor impairment communicate, but every session usually begins with several minutes of calibration, and decoders trained on one session degrade on the next. We ask three practical questions for a personalized P300 decoder on the public bigP3BCI StudyF dataset (10 participants, including target end users, 3 sessions each): (1) how strictly should noisy and blink-contaminated epochs be rejected, (2) how much current-session calibration is needed, and (3) can a participant's own earlier sessions replace part of it? We compare a stepwise linear discriminant (SWLDA) baseline with the convolutional network EEGNet-8,2.
+
+All models were fitted on Train data with a chronological, character-level validation split. Protocols were frozen before each run, and a code-level guard blocked access to the Test split. Rejecting blink-overlap epochs lowered character accuracy from 78.9\% to 68.9\% (180 validation characters). Adding two earlier sessions raised SWLDA flash AUC from 0.749 to 0.823 with three current characters, matching twelve current characters alone (0.820). EEGNet exceeded SWLDA in every calibration-budget cell ($+0.016$ to $+0.052$ AUC). Naive pooling of other participants' data hurt ($-0.042$ to $-0.092$ AUC). A single, preregistered Test evaluation confirmed most eligible comparisons, including the history benefit and the EEGNet advantage. Results are offline and based on ten participants; history gains vary across individuals.
+\end{abstract}
+
+% ------------------------------------------------------------------------------------------------
+\section{Introduction}
+
+\subsection{Problem and motivation}
+
+The P300 speller~\cite{farwell1988} presents a grid of characters and flashes groups of them in random order. When the character the user is attending to flashes, the brain produces a positive deflection about 250--500~ms later, the P300 event-related potential. A classifier detects these responses and infers the intended character. Because it needs no muscle control, the speller is one of the few communication options for people with advanced amyotrophic lateral sclerosis (ALS)~\cite{sellers2006,mainsah2015}.
+
+Three practical problems limit daily use:
+\begin{itemize}
+  \item \textbf{Calibration burden.} Each session usually starts with supervised copy-spelling to train the classifier. In StudyF, one character takes 126 flashes at a 250~ms stimulus onset asynchrony, about 32~s of stimulation. Twelve calibration characters therefore take more than 6 minutes before any free communication. For users who tire quickly, every calibration minute counts.
+  \item \textbf{Nonstationarity across sessions.} EEG changes between sessions with electrode placement, impedance, fatigue and disease progression. A classifier trained on yesterday's data may not transfer~\cite{jayaram2016}.
+  \item \textbf{Artifacts.} Eye blinks and movement produce large frontal potentials. Rejecting contaminated epochs is common practice, but each rejected epoch also removes evidence about the attended character.
+\end{itemize}
+
+A \emph{personalized} decoder that reuses a participant's own earlier sessions, needs little new calibration and handles artifacts sensibly would directly reduce setup time. This project builds the groundwork for such a decoder on a public, multi-site dataset that includes target end users~\cite{mainsah2025}.
+
+\subsection{Research questions and hypotheses}
+
+\begin{table}[h]
+\centering
+\small
+\caption{Research questions and the hypotheses tested.}
+\label{tab:rq}
+\begin{tabularx}{\linewidth}{@{}lLL@{}}
+\toprule
+ & Question & Hypothesis tested \\
+\midrule
+RQ1 & How strictly should epochs be rejected? & Strict blink-overlap rejection lowers character accuracy compared with rejecting only hard faults \\
+RQ2 & How much current-session calibration is needed, and can earlier sessions replace part of it? & Adding the participant's own earlier sessions improves flash AUC, most when current calibration is scarce \\
+RQ3 & Does a compact CNN outperform the classical SWLDA baseline at small budgets? & EEGNet-8,2 ranks flashes better than SWLDA across calibration budgets \\
+RQ4 & Do the benefits hold on held-out data and across individuals? & Validated comparisons replicate on the Test split; history benefit varies by participant \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Secondary questions, reported as exploratory: how history gains scale with the amount of historical data, whether Euclidean alignment~\cite{he2020} or other participants' data help, and which participant characteristics relate to history benefit.
+
+\subsection{Contributions}
+
+\begin{enumerate}
+  \item A causal, Train-only preprocessing and evaluation pipeline for bigP3BCI StudyF, with a code-level guard against Test access and frozen protocols for every confirmatory analysis.
+  \item A controlled comparison of three epoch-rejection policies and two artifact sensitivity variants.
+  \item Calibration-budget and historical-amount curves for SWLDA and EEGNet-8,2. Experiments E1--E5 (Table~\ref{tab:experiments}) fit about 4,650 models in total.
+  \item A single preregistered Test evaluation with a predeclared replication rule.
+\end{enumerate}
+
+% ------------------------------------------------------------------------------------------------
+\section{Literature review}
+
+\paragraph{The P300 speller and its paradigms.} Farwell and Donchin introduced the P300 speller with a $6\times6$ matrix whose rows and columns flash in turn~\cite{farwell1988}. Sellers and Donchin showed that people with ALS can produce a usable P300 response~\cite{sellers2006}. The row/column paradigm suffers from adjacency errors and double flashes. Townsend et al.\ proposed the checkerboard paradigm, which flashes quasi-random groups of characters that are not adjacent in the grid. It raised online accuracy from 77\% to 92\% in 18 participants~\cite{townsend2010}. StudyF, the data used here, comes from Mainsah et al.~\cite{mainsah2015}. That study compared ``static'' data collection, a fixed number of flashes per character, with Bayesian dynamic stopping, which halts flashing once the classifier is confident. In online tests with ALS participants, dynamic stopping raised communication rates by 100--300\% at similar accuracy. The bigP3BCI dataset~\cite{mainsah2025} releases this and other Duke University and East Tennessee State University (ETSU) P300 studies in a common EDF+ format, recorded with BCI2000~\cite{schalk2004}.
+
+\paragraph{Classifiers.} Krusienski et al.\ compared five P300 classifiers and found SWLDA and Fisher's linear discriminant to be the most effective and practical~\cite{krusienski2006}. SWLDA has since become the standard baseline, and it was the online classifier in the source studies~\cite{townsend2010,mainsah2015}. Lotte et al.\ reviewed a decade of EEG classification research~\cite{lotte2018}. They found adaptive and Riemannian methods strong, while deep learning had not yet convincingly improved on the state of the art at that time. EEGNet~\cite{lawhern2018} is a compact convolutional network built from depthwise and separable convolutions. Its layers mirror classical EEG feature extraction, and it has few parameters, so it is suited to the limited training data typical of BCI. Cecotti and Gr\"aser were the first to apply convolutional networks to P300 detection in a speller~\cite{cecotti2011}. Whether a compact CNN beats a well-implemented SWLDA in the low-calibration, within-subject regime is therefore an open, practical question.
+
+\paragraph{Artifact handling.} Epochs with large artifacts are commonly excluded from ERP analysis by a fixed peak-to-peak threshold. Jas et al.\ showed that such thresholds are better chosen from the data, by cross-validation, than set by hand, and that bad epochs can often be repaired rather than discarded~\cite{jas2017}. For decoding, the question is different. A rejected epoch removes noise, but it also removes evidence about the attended character. Whether rejection helps a P300 classifier must therefore be judged by decoding accuracy, which is what our E1 experiment does.
+
+\paragraph{Reducing calibration.} Jayaram et al.\ framed calibration reduction as transfer learning across sessions and subjects~\cite{jayaram2016}. Lu et al.\ started a P300 speller from a subject-independent model trained on other users and adapted it online. After 10--20 spelled characters, their adapted model approached a fully supervised subject-specific model~\cite{lu2009}. He and Wu proposed Euclidean alignment (EA). EA whitens each session or subject by its mean covariance so that data from different sources share a common reference, and it improved cross-subject transfer for motor imagery and ERP classification~\cite{he2020}. These studies motivate two strategies we test: reusing a participant's own earlier sessions, and pooling or aligning data across participants.
+
+\paragraph{Gap addressed here.} Most calibration-reduction work studies cross-subject transfer or online adaptation, often in healthy users and with one classifier. We provide, on a public multi-site dataset with target end users, a joint and controlled study of three things: epoch rejection, current calibration amount and same-subject historical data. We use both a classical and a deep decoder, run a leakage-controlled validation, and add a single preregistered Test evaluation.
+
+% ------------------------------------------------------------------------------------------------
+\section{Data and signal-processing approach}
+
+\subsection{Dataset}
+
+\begin{itemize}
+  \item \textbf{Source.} PhysioNet bigP3BCI 1.0.0~\cite{mainsah2025}, StudyF~\cite{mainsah2015}: 10 participants (F\_03, F\_05, F\_06, F\_07, F\_08, F\_20, F\_21, F\_23, F\_24, F\_25) from two sites, Duke (4) and ETSU (6). The dataset lists target end users for this study. Each participant has 3 sessions (SE001--SE003).
+  \item \textbf{Acquisition.} EEG was recorded with BCI2000~\cite{schalk2004} and g.tec amplifiers at 256~Hz~\cite{mainsah2025}. We used 16 channels: F3, Fz, F4, T7, C3, Cz, C4, T8, CP3, CP4, P3, Pz, P4, PO7, PO8 and Oz. The stored signals already include each site's acquisition filters. The EDF headers list 0.1--60~Hz with a 60~Hz notch at Duke, and 0.5--30~Hz with a 58--62~Hz notch at ETSU.
+  \item \textbf{Paradigm.} PhysioNet lists StudyF as a checkerboard-paradigm study~\cite{mainsah2025}. In the Train files used here, the speller has 36 characters ($6\times6$). Each flash lights a group of 3--5 characters, and flashes start every 250~ms. Each character is spelled with 126 flashes, 14 of which contain the target. The target-to-non-target ratio is therefore 1\,:\,8, a strong class imbalance.
+  \item \textbf{Train split.} 90 EDF files (10 participants $\times$ 3 sessions $\times$ 3 files). Each file holds 6 characters and 756 flashes, so each session has 18 calibration-phase characters.
+  \item \textbf{Test split.} Each session also has online test-phase files with feedback. Only SE003 was used: the Static condition (fixed 126 flashes) as the primary held-out condition, and the Dyn condition (dynamic stopping~\cite{mainsah2015}) as a check. DynBigram and earlier sessions' Test files were not used.
+\end{itemize}
+
+\subsection{Preprocessing}
+
+All preprocessing is causal, so it can run unchanged in an online system:
+\begin{enumerate}
+  \item \textbf{Filtering.} A 60~Hz notch ($Q=30$) followed by a 4th-order Butterworth 0.5--30~Hz bandpass, applied as streaming second-order sections. The band keeps the P300 and slower ERP components and removes drift and line noise. The notch matters for ETSU, whose stored signals retain a residual 60~Hz peak despite the acquisition notch. Filter state starts from the first sample's steady state. The first 10~s of each file are a startup period whose epochs are excluded.
+  \item \textbf{Epoching.} 0--800~ms after each flash onset, 205 samples. No baseline correction is applied, because at a 250~ms onset asynchrony any pre-stimulus window contains the response to the previous flash.
+  \item \textbf{Continuous quality control.} Fixed thresholds on 2~s windows flag non-finite, flat, constant or extreme segments. Channels are flagged but never dropped or interpolated, so every model sees the same 16 channels.
+\end{enumerate}
+
+Figure~\ref{fig:filter} shows the continuous signals before and after filtering for one file per site. Figure~\ref{fig:erp} shows the resulting grand-average ERP.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{filter_by_site.png}
+  \caption{Continuous EEG (16 channels, 30--40~s) and Welch power spectra before and after the causal filter, for one Train file per site (Duke F\_05 SE001, ETSU F\_03 SE001). Waveform scales are identical within a site.}
+  \label{fig:filter}
+\end{figure}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.8\linewidth]{erp_target_nontarget.png}
+  \caption{Target versus non-target ERP at Pz (Train, 10 participants, policy A, no baseline correction). Top: subject-level mean $\pm$ SE. Bottom: target $-$ non-target difference with a subject bootstrap 95\% interval. The largest positive difference occurs at about 203~ms (1.49~\uV).}
+  \label{fig:erp}
+\end{figure}
+
+\subsection{Epoch-rejection policies}
+
+After preprocessing, every flash epoch is either kept or rejected under one of three policies, fixed in advance:
+\begin{itemize}
+  \item \textbf{A (main design):} reject only basic hard faults. These are incomplete epochs, epochs in the filter startup or recovery period, non-finite values, and constant or all-zero raw channels.
+  \item \textbf{B:} A plus a 150~\uV\ peak-to-peak ceiling.
+  \item \textbf{C:} A plus rejection of any epoch that overlaps a detected blink.
+\end{itemize}
+B and C are separate additions to A; C does not include B's ceiling. The blink detector's thresholds were frozen before any decoding comparison. Two sensitivity variants keep every policy-A epoch but limit the influence of frontal artifacts:
+\begin{itemize}
+  \item \textbf{A8:} an 8-channel montage with Fz as the only frontal channel.
+  \item \textbf{AT:} a per-channel tanh soft clip, which compresses extreme amplitudes instead of removing epochs.
+\end{itemize}
+
+% ------------------------------------------------------------------------------------------------
+\section{Machine-learning approach}
+
+\subsection{SWLDA (classical baseline)}
+
+\begin{itemize}
+  \item \textbf{Features.} For each channel, the mean of each of sixteen 50~ms windows over 0--800~ms, giving 256 features (16 channels $\times$ 16 windows).
+  \item \textbf{Model.} Stepwise ordinary least squares on the target label. A feature enters at $p<0.10$ and is removed at $p>0.15$, with at most 60 features. These are the settings used by Krusienski et al.~\cite{krusienski2008}, and they follow the standard P300 practice~\cite{krusienski2006}. The selected features define a linear discriminant. The implementation is the project's own.
+  \item \textbf{Probabilities.} Platt scaling~\cite{platt1999} fitted on the training scores. It is used only for log-loss and never changes the ranking of flashes.
+  \item \textbf{Fitting scope.} Feature scaling, feature selection and Platt calibration use only the model's own retained training epochs.
+\end{itemize}
+
+\subsection{EEGNet-8,2 (deep model)}
+
+\begin{itemize}
+  \item \textbf{Architecture}~\cite{lawhern2018}. The input is 16 channels $\times$ 205 samples in \uV, standardized per channel with training-epoch statistics. The network has:
+  \begin{itemize}
+    \item a temporal convolution ($F_1=8$ filters, kernel 128 samples $=0.5$~s);
+    \item a depthwise spatial convolution ($D=2$ per filter, max-norm 1);
+    \item average pooling (4);
+    \item a separable convolution ($F_2=16$, kernel 32);
+    \item average pooling (8);
+    \item a dense softmax layer (max-norm 0.25).
+  \end{itemize}
+  It uses batch normalization, ELU activations and dropout 0.5. Kernel lengths were doubled from the original 128~Hz design to keep the same durations at 256~Hz. No hyperparameters were tuned. The network has 2,322 trainable parameters, against at most 60 weights for SWLDA. With history ($36+k$ characters, at least 4,536 collected flashes), the training flashes outnumber the parameters. With current data only at $k=3$, there are just 378 collected flashes. That is the regime where dropout, max-norm constraints and the small architecture matter most.
+  \item \textbf{Training.} Adam (learning rate $10^{-3}$), batch size 64, class-weighted cross-entropy to handle the 1\,:\,8 imbalance, deterministic algorithms and 5 random seeds per condition. Results are averaged over seeds within each participant.
+  \item \textbf{Number of epochs.} Chosen without validation data: 3 inner folds, grouped by character, use early stopping on flash log-loss, and the final model trains for the median best epoch on all training characters. In the historical-amount design, each budget $k$ instead uses a fixed epoch count $E_k$. $E_k$ was set before training from the main run's inner-validation medians, which were 78--87 epochs.
+\end{itemize}
+
+\subsection{From flash scores to characters}
+
+For each of the 36 characters, the evidence is the mean score of flashes in which the character was lit minus the mean score of flashes in which it was not. The predicted character has the highest evidence. Rejected flashes receive no score. If a character's decision data are incomplete, no output is produced, and the character counts as an error.
+
+\subsection{Why these two models}
+
+SWLDA is the established, interpretable, data-efficient baseline used online in the source studies~\cite{krusienski2006,townsend2010,mainsah2015}. EEGNet is a widely used compact deep model that can learn spatial and temporal filters jointly from raw epochs~\cite{lawhern2018}. Comparing them under identical data, splits and rejection masks isolates the effect of the model class.
+
+% ------------------------------------------------------------------------------------------------
+\section{Experimental design}
+
+\subsection{Splits within Train}
+
+\begin{itemize}
+  \item \textbf{Design V (epoch rejection).} For each participant and session, a model is trained on the first 12 of the 18 Train characters and validated on the last 6. This gives 30 models and 180 validation characters per policy.
+  \item \textbf{Budget and history designs.} SE003 Train characters 1--12 form the current-session calibration pool, and characters 13--18 are a fixed validation set. ``History'' means the participant's SE001 and SE002 Train data: 36 characters in 6 files. The budget $k$ is the number of current calibration characters used, always the first $k$ in time order.
+\end{itemize}
+
+\subsection{Experiments}
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\caption{Experiments, their factors and their status. ``Primary'' analyses had preregistered protocols or were part of the main design; ``exploratory'' analyses are descriptive.}
+\label{tab:experiments}
+\begin{tabularx}{\linewidth}{@{}llLll@{}}
+\toprule
+\# & Experiment & Factor(s) varied & Models & Status \\
+\midrule
+E1 & Epoch rejection & Policy A / B / C (SWLDA) & 90 & Primary \\
+E2 & Blink sensitivity & A vs A8 vs AT (SWLDA) & 60 & Secondary, frozen \\
+E3 & Calibration budget & Current only ($k=1$--12) vs history + current ($k=0$--12), SWLDA & 250 & Primary \\
+E4 & EEGNet vs SWLDA & Decoder $\times$ 7 cells (current only $k=3,6,12$; history + current $k=0,3,6,12$) & 350 EEGNet & Primary, frozen \\
+E5 & Historical amount & $H=0$--6 history files $\times$ $k\in\{0,3,6,12\}$; SWLDA all 64 subsets, EEGNet 5 seeded subsets & 2,550 + 1,350 & Exploratory \\
+E6 & Euclidean alignment & Session-wise EA on history + current (SWLDA) & -- & Exploratory \\
+E7 & Cross-subject pooling & Other nine participants' S1/S2 data + current (SWLDA) & -- & Exploratory \\
+E8 & AT robustness & E3--E5 repeated with AT, plus a same-device GPU control & -- & Secondary, frozen \\
+E9 & Formal Test evaluation & Saved models scored on SE003 Static (primary) and Dyn (check) & 1,230 scored & Confirmatory, once \\
+E10 & Individual differences & Participant features vs history gain & -- & Exploratory \\
+E11 & Historical amount on Test & Saved E5 models scored on SE003 Static & 3,900 scored & Post hoc \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:experiments} lists all experiments.
+
+\paragraph{Controls.} Every comparison is paired within participant, and only one factor changes at a time:
+\begin{itemize}
+  \item E1 and E2 compare policies on the same models' training and validation characters, with policy A as the reference.
+  \item E3 compares history + current against current only at the same budget $k$.
+  \item E4 compares the two decoders on identical data, splits and rejection masks.
+  \item E5--E7 compare against current only at the same $k$.
+\end{itemize}
+
+\paragraph{Sample size.} The unit of inference is the participant ($n=10$). This is enough to detect the larger effects reported here, such as the history gain at $k=3$ or the EEGNet advantage, but small effects may go undetected. Intervals of that kind are reported as ``including 0'', not as evidence of no effect.
+
+\subsection{Metrics and statistics}
+
+\begin{itemize}
+  \item \textbf{Primary metric:} flash ROC-AUC, computed per participant and then macro-averaged across the ten participants. AUC is threshold-free, robust to the 1\,:\,8 imbalance and less coarse than the 6 validation characters per participant.
+  \item \textbf{Secondary metrics:} character accuracy (Section~4.3) and class-weighted flash log-loss. Log-loss reflects both discrimination and calibration. Because EEGNet is trained with class weights and SWLDA's Platt scaling uses the natural prior, a lower log-loss does not by itself show better calibrated probabilities.
+  \item \textbf{Uncertainty:} paired differences between conditions use a subject-level bootstrap with 10,000 resamples and percentile 95\% intervals~\cite{efron1993}. Participants, not flashes, are the resampling unit.
+  \item \textbf{Policy comparisons:} character accuracy is compared with an exact binomial test on discordant characters.
+  \item \textbf{Multiplicity:} no correction for multiple comparisons. Grid cells share participants and validation characters, so they are not independent replications.
+\end{itemize}
+
+% ------------------------------------------------------------------------------------------------
+\section{Validation and data-leakage strategy}
+
+Leakage control was treated as a design requirement, not an afterthought. The safeguards fall into five groups.
+
+\paragraph{1. Held-out Test split, enforced in code.}
+\begin{itemize}
+  \item All model fitting and model selection used Train data only.
+  \item A data-policy module rejects any Test path in development code. A unit test fails if any script names a Test folder, and only the final evaluation script may open Test EDFs, behind an explicit confirmation flag.
+  \item \emph{Disclosure:} Test/Static had been inspected in an earlier experiment whose outputs were deleted, so the Static evaluation is not blind. Dyn EEG was never read before the formal run and serves as the blind check.
+\end{itemize}
+
+\paragraph{2. Chronological, character-level splits.}
+\begin{itemize}
+  \item Validation characters always come after the training characters in time, as they would in use.
+  \item Flashes are never split at random. All flashes of a character stay on one side of every split, including EEGNet's inner folds, because flashes within a character overlap in time and share the same target.
+\end{itemize}
+
+\paragraph{3. Every fitted quantity comes from training data only.} This includes:
+\begin{itemize}
+  \item SWLDA scaling, feature selection and Platt calibration;
+  \item EEGNet standardization;
+  \item AT soft-clip parameters;
+  \item the EA reference covariance. For the current session, it comes only from the $k$ calibration characters, never from the validation flashes.
+\end{itemize}
+Preprocessing is causal, so no epoch uses future samples.
+
+\paragraph{4. No tuning on the validation set.}
+\begin{itemize}
+  \item EEGNet hyperparameters were fixed from the original paper. Its epoch count comes from inner folds, and the fixed $E_k$ of E5 comes from those inner folds too.
+  \item SWLDA thresholds and blink-detector thresholds were fixed in advance.
+  \item The validation set is reused across comparisons but never selects a model or a checkpoint.
+  \item \emph{Disclosure:} two manually blink-annotated files later became SWLDA validation files (12 of 180 characters). The annotations marked blinks, not targets, and did not change the detector thresholds.
+\end{itemize}
+
+\paragraph{5. Preregistration and a single Test run.}
+\begin{itemize}
+  \item Protocols for EEGNet, AT, blink sensitivity and the Test evaluation were committed before their runs.
+  \item The Test plan, code and model manifest were frozen before any Test EEG was read. All 1,230 saved models were rebuilt and reproduced their stored validation scores (maximum difference $1.1\times10^{-16}$).
+  \item The Test files match PhysioNet's published SHA-256 hashes. Test was scored once, without fitting anything.
+  \item A replication rule was declared in advance. A comparison is judged only if its Train interval excludes 0.
+  \begin{itemize}
+    \item It \textbf{replicates} if the Test effect has the same direction and its interval excludes 0.
+    \item It is \textbf{not confirmed} if the direction is the same but the interval includes 0.
+    \item It is \textbf{inconsistent} if the direction reverses.
+  \end{itemize}
+  \item E11 was decided after the formal results were seen. Its plan was frozen before it ran, but it counts as a second use of Test and is reported as post hoc only.
+  \item Every output directory records its configuration and input hashes, and outputs are never overwritten. Each run is logged with its date, script, output, commit and Test access in the experiment log.
+\end{itemize}
+
+\paragraph{Remaining risk.} One validation set per participant serves many comparisons, and no multiplicity correction is applied. The Test evaluation is the main protection against overfitting to these choices.
+
+% ------------------------------------------------------------------------------------------------
+\section{Results}
+
+\FloatBarrier
+\subsection{RQ1: epoch rejection (E1, E2)}
+
+\begin{table}[!htbp]
+\centering
+\small
+\caption{Character accuracy on 180 validation characters (SWLDA), validation flashes kept, and paired exact binomial tests on discordant characters.}
+\label{tab:policies}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & A & B & C \\
+\midrule
+Correct characters & 142 (78.9\%) & 138 (76.7\%) & 124 (68.9\%) \\
+Characters with no output & 0 & 1 & 6 \\
+Validation flashes kept (of 22,680) & 21,963 (96.8\%) & 21,433 (94.5\%) & 18,944 (83.5\%) \\
+\bottomrule
+\end{tabular}
+
+\vspace{6pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Comparison & Accuracy difference & Discordant characters & $p$ \\
+\midrule
+B $-$ A & $-2.2$ points & A only 5, B only 1 & 0.22 \\
+C $-$ A & $-10.0$ points & A only 21, C only 3 & 0.00028 \\
+C $-$ B & $-7.8$ points & B only 21, C only 7 & 0.013 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.75\linewidth]{character_accuracy_by_strategy.png}
+  \caption{Character accuracy by rejection policy.}
+  \label{fig:policies}
+\end{figure}
+
+Table~\ref{tab:policies} and Figure~\ref{fig:policies} summarize the policy comparison.
+\begin{itemize}
+  \item C is significantly below A and B; B versus A is not significant. C keeps only 83.5\% of validation flashes, against 96.8\% for A, so the accuracy loss follows the loss of evidence.
+  \item Rule C also delays each decision by about 1.34~s while it waits for blink confirmation.
+  \item C's loss comes almost entirely from F\_05 and F\_25, the two participants with the most blink overlap.
+  \item \textbf{Sensitivity} (Figure~\ref{fig:blink}). A8 reached 145/180 characters (80.6\%) and AT 143/180 (79.4\%), against 142/180 for A. Neither differs from A ($p=0.55$ and 1.0), and F\_05 stays at 18/18 under both. A's accuracy therefore does not appear to depend on large frontal artifacts. However, AT keeps timing information and A8 keeps Fz, so a residual blink contribution cannot be excluded.
+\end{itemize}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.75\linewidth]{blink_sensitivity_accuracy.png}
+  \caption{Character accuracy for A, B, C and the A8 and AT sensitivity variants.}
+  \label{fig:blink}
+\end{figure}
+
+\FloatBarrier
+\subsection{RQ2: calibration budget and historical data (E3)}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{calibration_budget_auc.png}
+  \caption{SWLDA macro validation flash AUC by current calibration budget $k$, with and without the participant's two earlier sessions.}
+  \label{fig:budget}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\small
+\caption{SWLDA macro validation flash AUC.}
+\label{tab:budget}
+\begin{tabular}{@{}lc@{}}
+\toprule
+Training data & AUC \\
+\midrule
+History only ($k=0$) & 0.809 \\
+Current only, $k=3$ & 0.749 \\
+Current only, $k=12$ & 0.820 \\
+History + current, $k=3$ & 0.823 \\
+History + current, $k=12$ & 0.832 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:budget} and Table~\ref{tab:budget} show the SWLDA results.
+\begin{itemize}
+  \item \textbf{History helps most when calibration is scarce.} The paired gains from history are $+0.074$ [$+0.029$, $+0.108$] at $k=3$, $+0.028$ [$+0.001$, $+0.052$] at $k=6$, and $+0.012$ [$-0.017$, $+0.041$] at $k=12$.
+  \item \textbf{History plus 3 current characters matches 12 current characters alone} (0.823 vs 0.820). The difference is nine characters, about 4.7 minutes of stimulation. No equivalence test was specified, so this indicates potential savings rather than proven replacement.
+  \item \textbf{Without history, small budgets give poor probabilities:} class-weighted log-loss is 2.47 at $k=1$.
+\end{itemize}
+
+\FloatBarrier
+\subsection{RQ3: EEGNet vs SWLDA (E4, E8)}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{eegnet_calibration_budget_auc.png}
+  \caption{EEGNet-8,2 and SWLDA by calibration budget; identical data, splits and epochs.}
+  \label{fig:eegnet}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\caption{Macro validation flash AUC with paired differences (subject bootstrap 95\% CI), and character accuracy on the 60 validation characters (EEGNet: mean of 5 seeds; descriptive).}
+\label{tab:eegnet}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & & \multicolumn{3}{c}{Flash AUC} & \multicolumn{2}{c}{Character accuracy} \\
+\cmidrule(lr){3-5}\cmidrule(l){6-7}
+Scheme & $k$ & SWLDA & EEGNet & EEGNet $-$ SWLDA [95\% CI] & SWLDA & EEGNet \\
+\midrule
+Current only & 3 & 0.749 & 0.801 & $+0.052$ [$+0.027$, $+0.077$] & 65.0\% & 76.3\% \\
+Current only & 6 & 0.795 & 0.821 & $+0.026$ [$+0.013$, $+0.042$] & 70.0\% & 76.7\% \\
+Current only & 12 & 0.820 & 0.846 & $+0.026$ [$+0.016$, $+0.037$] & 76.7\% & 81.7\% \\
+History + current & 0 & 0.809 & 0.827 & $+0.018$ [$+0.009$, $+0.027$] & 76.7\% & 81.3\% \\
+History + current & 3 & 0.823 & 0.839 & $+0.016$ [$+0.007$, $+0.025$] & 80.0\% & 81.3\% \\
+History + current & 6 & 0.822 & 0.842 & $+0.019$ [$+0.001$, $+0.036$] & 80.0\% & 83.3\% \\
+History + current & 12 & 0.832 & 0.857 & $+0.026$ [$+0.015$, $+0.036$] & 81.7\% & 85.7\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:eegnet} and Table~\ref{tab:eegnet} compare the two decoders.
+\begin{itemize}
+  \item \textbf{EEGNet is higher in all 7 cells, and every interval excludes 0.} The gain is largest with the least current data.
+  \item \textbf{Character accuracy follows the same order.} EEGNet is higher in every cell, most at current-only $k=3$ (76.3\% vs 65.0\%). With 6 characters per participant, these accuracies are coarse and are reported descriptively.
+  \item \textbf{Within EEGNet, history + current minus current only is $+0.038$, $+0.021$ and $+0.012$} at $k=3$, 6 and 12. 8--9 of 10 participants are positive, but every interval includes 0.
+  \item \textbf{F\_07's history does not transfer.} Inner validation stops after 1--4 epochs, and AUC falls below current only.
+  \item \textbf{Robustness to AT (E8, Figure~\ref{fig:at}).} All 7 budget cells and all 27 historical-amount cells keep EEGNet $>$ SWLDA. The SWLDA history benefit holds at $k=3$ and weakens at $k=6$, where the interval includes 0 but the direction is unchanged. Per-cell AT $-$ A effects ($-0.003$ to $+0.004$) are the same size as GPU $-$ CPU device effects ($-0.003$ to $+0.005$). No cell reverses.
+\end{itemize}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{at_robustness_verdicts.png}
+  \caption{Policy A versus AT for each comparison.}
+  \label{fig:at}
+\end{figure}
+
+\FloatBarrier
+\subsection{RQ4: formal Test evaluation (E9)}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{test_evaluation_verdicts.png}
+  \caption{Each predeclared comparison on Train validation (open grey), Test Static (blue diamonds, primary, previously seen) and Test Dyn (orange triangles, blind check). Light cells had Train intervals including 0 and were not judged.}
+  \label{fig:test}
+\end{figure}
+
+\textbf{Valid characters.} On Static, 119 of 120 characters were valid; one F\_21 character had only 36 flashes and was excluded under the prespecified rule. On Dyn, all 120 were valid. Figure~\ref{fig:test} and Table~\ref{tab:verdicts} summarize the verdicts.
+
+\begin{table}[!htbp]
+\centering
+\small
+\caption{Verdicts under the predeclared rule (26 comparisons per condition).}
+\label{tab:verdicts}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Condition & Replicates & Not confirmed & Inconsistent & Not judged \\
+\midrule
+Static (primary; previously seen) & 16 & 1 & 0 & 9 \\
+Dyn (blind check) & 13 & 4 & 0 & 9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{EEGNet $-$ SWLDA.} Under A on Static, 6 of 7 cells replicate; the exception is current-only $k=6$: $+0.018$, with a lower bound of $-0.001$. Under AT on Static, 7 of 7 replicate. On Dyn, A and AT each replicate in 5 of 7 cells; the remaining cells stay positive.
+  \item \textbf{History + current $-$ current only.} All three judged cells replicate on both Static and Dyn: SWLDA under A at $k=3$ and 6, and SWLDA under AT at $k=3$. The 9 cells that were not judged are all positive on Test.
+  \item \textbf{AT and device effects} stay within $\pm0.006$ AUC.
+  \item \textbf{Static AUC is 0.015--0.033 below validation for every model family.} The gaps between models are preserved.
+  \item \textbf{Rejection policies on Static} (Figure~\ref{fig:testsec}). Character accuracy is A 78.2\%, B 74.8\%, C 63.9\% and A8 73.9\%. C $-$ A ($p=1.5\times10^{-5}$) and C $-$ B ($p=0.0023$) replicate. B $-$ A and A8 $-$ A were not significant on Train and were not judged.
+\end{itemize}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{test_evaluation_secondary.png}
+  \caption{(a) Test Static minus Train-validation AUC per model family. (b) Character accuracy of the rejection policies on Train validation and Test Static.}
+  \label{fig:testsec}
+\end{figure}
+
+\FloatBarrier
+\subsection{Exploratory analyses (E5--E7, E10)}
+
+\paragraph{Historical amount (E5).} Figures~\ref{fig:hamount} and~\ref{fig:hamounteeg} show how AUC grows as history files are added.
+\begin{itemize}
+  \item \textbf{SWLDA gains flatten after about 3 files (18 characters).} At $k=3$, AUC rises from 0.749 ($H=0$) to 0.814 ($H=3$) and 0.823 ($H=6$).
+  \item \textbf{EEGNet is higher in all 27 cells} ($+0.022$ to $+0.052$). It keeps gaining from $H=3$ to $H=6$: $H_6-H_0$ is $+0.054$ at $k=3$, $+0.027$ at $k=6$ and $+0.012$ at $k=12$.
+  \item \textbf{With six files and no current data, EEGNet reaches 0.840.} That lies between current-only $k=6$ (0.831) and $k=12$ (0.856).
+  \item \textbf{The epoch rule matters, post hoc.} Fixed $E_k$ beat inner validation by $+0.010$ to $+0.017$ AUC in six of seven cells. The gap comes mostly from inner folds that stopped very early, mostly for F\_07. Because this was found after the run, no rule was changed.
+\end{itemize}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{history_amount_macro.png}
+  \caption{SWLDA macro AUC by number of history files $H$ (6 characters each), averaged over all subsets, for $k=0$, 3, 6 and 12.}
+  \label{fig:hamount}
+\end{figure}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{eegnet_history_amount_auc.png}
+  \caption{EEGNet versus SWLDA on the same five subsets per $H$ (top), and their paired difference with a subject bootstrap 95\% interval (bottom).}
+  \label{fig:hamounteeg}
+\end{figure}
+
+\paragraph{Euclidean alignment (E6).} Session-wise EA changed history + current by $+0.001$, $+0.005$ and $+0.007$ AUC at $k=3$, 6 and 12. All intervals include 0, and only 5--6 of 10 participants were positive. F\_07, the participant with the largest session drift, gained 0.04--0.07.
+
+\paragraph{Cross-subject pooling (E7).} Adding the other nine participants' S1/S2 data, unweighted, to a participant's current calibration lowered AUC compared with current only (Table~\ref{tab:pool}).
+
+\begin{table}[!htbp]
+\centering
+\small
+\caption{Change in AUC from cross-subject pooling.}
+\label{tab:pool}
+\begin{tabular}{@{}ccc@{}}
+\toprule
+$k$ & Change in AUC & 95\% interval \\
+\midrule
+3 & $-0.042$ & [$-0.074$, $-0.005$] \\
+6 & $-0.080$ & [$-0.121$, $-0.036$] \\
+12 & $-0.092$ & [$-0.130$, $-0.044$] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Individual differences (E10).} At $k=3$, 9 of 10 participants gain from history (SWLDA). Gains range from $-0.091$ (F\_07) to $+0.127$ (F\_03).
+\begin{itemize}
+  \item \textbf{Fluctuation gap.} We defined a within-class EEG fluctuation measure: the root mean flash variance within each class, over 16 channels, 100--600~ms and characters. The gap is current fluctuation minus historical fluctuation. Its Spearman correlation with history gain is $+0.709$ at $k=3$, $+0.382$ at $k=6$ and $+0.491$ at $k=12$ (Figure~\ref{fig:indiv}).
+  \item \textbf{Robustness.} Leaving out one validation character at a time keeps $\rho$ between $+0.600$ and $+0.806$. The partial correlation, adjusted for current-only AUC, is $+0.750$.
+  \item \textbf{Prediction.} In leave-one-subject-out fits that already know current-only AUC, adding the gap lowers the mean absolute error of the predicted gain from 0.0614 to 0.0487 at $k=3$. It increases the error at $k=6$ and 12.
+  \item \textbf{ERP measures.} ERP waveform similarity between sessions is only weakly associated with gain ($\rho=-0.115$). The historical-minus-current ERP separability is moderately associated ($\rho\approx+0.60$).
+  \item \textbf{Interpretation.} These features were explored in the same ten participants. The gap is a candidate marker, not a validated rule.
+\end{itemize}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{individual_differences_auc_gain.png}
+  \caption{Per-participant history gain and its relation to the current-minus-historical fluctuation gap.}
+  \label{fig:indiv}
+\end{figure}
+
+\FloatBarrier
+\subsection{Post hoc: historical amount on Test (E11)}
+
+After the formal results were seen, the saved E5 models were scored on the saved SE003 Static epochs under policy A. No Test EDF was reopened, and nothing was fitted on Test. All 3,900 models first reproduced their saved validation scores exactly. Forty anchor models also reproduced the formal Test scores exactly.
+\begin{itemize}
+  \item \textbf{The curves show the same pattern as on Train} (Figure~\ref{fig:testhist}). History gains are large at $k=3$: SWLDA rises from 0.726 to 0.802 and EEGNet from 0.767 to 0.822. Gains are smaller at $k=6$ and near zero at $k=12$.
+  \item \textbf{EEGNet is above matched-subset SWLDA in all 27 cells.}
+  \item These results are descriptive, a second use of Test. They do not add to the replication counts.
+\end{itemize}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{test_history_amount_auc.png}
+  \caption{Historical-amount curves on Test Static (post hoc, second use of Test), in the same layout as Figure~\ref{fig:hamounteeg}.}
+  \label{fig:testhist}
+\end{figure}
+
+% ------------------------------------------------------------------------------------------------
+\section{Discussion}
+
+\subsection{Interpretation}
+
+\paragraph{Epoch rejection (RQ1).} Rejecting blink-overlap epochs cost about 10 percentage points of character accuracy, and the loss replicated on Test. In a P300 speller, every flash carries evidence about the target. With 126 flashes per character and a classifier that averages over flashes, the noise added by a moderately contaminated epoch appears to cost less than the information lost by discarding it. Participants who blink often (F\_05, F\_25) are exactly those whose characters lose the most flashes under rule C. Rule C also adds about 1.3~s of latency per decision. The A8 and AT results argue against the alternative explanation that policy A works only because the decoder exploits blink artifacts, but they cannot rule it out completely. For this pipeline, the evidence supports rejecting only hard faults. It does not support a general rule against all artifact handling.
+
+\paragraph{Historical data (RQ2).} Same-subject history acts like a prior that current data refine. When current data are scarce ($k=3$), history dominates and adds $+0.074$ AUC. With 12 current characters, the current session already provides enough data, and history adds little. Session-to-session nonstationarity is real~\cite{jayaram2016}, but within a participant it is small enough that earlier sessions transfer well. The exception is F\_07, whose drift is largest, and that is also the participant EA helped most. In contrast, pooling other participants' data without adaptation hurt at every budget. This is consistent with the large between-subject variability that motivated adaptive and aligned transfer methods~\cite{jayaram2016,lu2009,he2020}. Lu et al.\ obtained good cross-subject performance only after online adaptation~\cite{lu2009}. EA~\cite{he2020} gave little average benefit here. A plausible reason is that within-subject drift is modest for most participants, and window-mean features already average out much of the covariance change.
+
+\paragraph{EEGNet vs SWLDA (RQ3).} Lotte et al.\ found that deep learning had not yet convincingly beaten classical BCI methods~\cite{lotte2018}. Here, the compact EEGNet~\cite{lawhern2018} outperformed a carefully implemented SWLDA in every cell, by the most at the smallest budget. This matters because SWLDA was the most effective classical method in Krusienski et al.'s comparison~\cite{krusienski2006} and was used online in the source studies~\cite{townsend2010,mainsah2015}. EEGNet's advantage also persisted under AT and on held-out Test data. Two caveats limit the claim. First, AUC measures flash ranking, not online spelling performance. Second, the advantage came with fixed hyperparameters and an epoch rule that sometimes stopped too early. A tuned EEGNet could do better, and a regularized SWLDA variant might close part of the gap.
+
+\paragraph{Generalization and individuals (RQ4).} The Test AUC drop of 0.015--0.033 is expected. Test files come from the online phase with feedback, recorded after the calibration characters, and the validation set was reused across many comparisons. That the model gaps survived this shift is reassuring. Agreement on the blind Dyn condition, where stopping is dynamic~\cite{mainsah2015}, adds evidence that the conclusions are not specific to the static condition. Individual results vary, however. F\_06 and F\_23 remain weak with both decoders, and F\_07 loses from history. The fluctuation gap is a candidate marker for deciding whose history to trust, but it was discovered and checked in the same ten participants.
+
+\paragraph{Comparison with published performance.} Townsend et al.\ reported 92\% online accuracy with the checkerboard paradigm and SWLDA~\cite{townsend2010}. Our SWLDA reaches 78.9\% offline (Table~\ref{tab:policies}) and 78.2\% on Test Static. The numbers are not directly comparable, for four reasons:
+\begin{itemize}
+  \item we train on only 12 characters per session, against roughly 9--12 minutes of calibration in~\cite{townsend2010};
+  \item each character is decoded from one fixed block of 126 flashes;
+  \item our participants include target end users, whereas the main sample in~\cite{townsend2010} was 18 participants, with three people with advanced ALS tested separately;
+  \item our pipeline was frozen without per-participant tuning.
+\end{itemize}
+Within those constraints, EEGNet with history reaches 81--86\% on the validation characters (Table~\ref{tab:eegnet}). Mainsah et al.~\cite{mainsah2015} showed that dynamic stopping can raise communication rate while keeping accuracy. Combining it with history-based calibration is a natural next step.
+
+\subsection{Implications for personalized decoding}
+
+\begin{itemize}
+  \item \textbf{Reject as little as possible.} Use basic fault checks and keep moderately contaminated epochs. Evaluate any rejection rule by its effect on decoding, not by signal cleanliness alone.
+  \item \textbf{Reuse a participant's own earlier sessions when calibration must be short.} Three new characters plus history performed like twelve without history, which would save about 4--5 minutes of stimulation per session. Do not pool other users' data naively.
+  \item \textbf{Prefer EEGNet when calibration is short,} after checking character accuracy, latency and online behavior.
+  \item \textbf{Check transfer per participant before relying on history,} for example by monitoring whether history lowers performance on the first new characters.
+\end{itemize}
+
+\subsection{Limitations}
+
+\begin{itemize}
+  \item \textbf{Small sample.} Ten participants from one study, with 6 validation characters per participant per session, so character accuracy is coarse.
+  \item \textbf{Not fully blind.} Test/Static had been inspected earlier, so the primary Test analysis is not blind. Dyn was blind but reported as AUC only. The post hoc Test curves are not confirmatory.
+  \item \textbf{Multiplicity.} No correction for multiple comparisons. The historical-amount, EA, cross-subject and individual-differences analyses are exploratory.
+  \item \textbf{Equivalence not tested.} A nonsignificant difference does not establish equivalence. The ``3 + history $\approx$ 12'' result is not a formal noninferiority test.
+  \item \textbf{One EEGNet configuration.} One architecture with fixed hyperparameters. The epoch-rule comparison shows sensitivity to the stopping rule.
+  \item \textbf{Offline only.} Online feedback, dynamic stopping and user experience were not evaluated.
+\end{itemize}
+
+\subsection{Future work}
+
+\begin{enumerate}
+  \item Test ``history + few current characters'' online, together with dynamic stopping~\cite{mainsah2015}, and measure time to a usable speller.
+  \item Replace naive pooling with adaptive or aligned cross-subject transfer~\cite{jayaram2016,lu2009,he2020}, and test whether this helps participants with weak or non-transferring history, such as F\_07.
+  \item Validate the fluctuation-gap marker prospectively on other bigP3BCI studies or new participants.
+  \item Tune EEGNet with nested, character-grouped cross-validation, and compare it with Riemannian classifiers~\cite{lotte2018}.
+\end{enumerate}
+
+% ------------------------------------------------------------------------------------------------
+\section{Conclusion}
+
+On bigP3BCI StudyF, a personalized P300 decoder works best with three ingredients:
+\begin{itemize}
+  \item \textbf{minimal epoch rejection:} only basic fault checks;
+  \item \textbf{the participant's own earlier sessions as training data:} three new characters plus history matched twelve characters without it;
+  \item \textbf{EEGNet-8,2:} better flash ranking than SWLDA in every calibration cell.
+\end{itemize}
+These conclusions come from a leakage-controlled, Train-only development process. A single preregistered Test evaluation confirmed the main comparisons. The remaining steps toward practical use are online validation and per-participant checks of history transfer.
+
+% ------------------------------------------------------------------------------------------------
+\bibliographystyle{ieeetr}
+\bibliography{references}
+
+\appendix
+\section{Reproducibility and supporting documents}
+
+\begin{itemize}
+  \item \textbf{Code and environments.} All code is in the project repository. Environments: \texttt{bigp3bci} (CPU) and \texttt{bigp3bci-gpu} (CUDA PyTorch, used for the GPU EEGNet runs and Test inference). The repository README lists the command for each analysis.
+  \item \textbf{Run records.} \texttt{docs/experiment\_log.md} lists every run with its date, entry script, output directory, commit and Test access. Raw data and outputs are excluded from version control.
+  \item \textbf{Frozen protocols and results} are in the repository's \texttt{docs/} folder (Table~\ref{tab:docs}).
+\end{itemize}
+
+\begin{table}[h]
+\centering
+\small
+\caption{Protocols and result documents (folder \texttt{docs/}).}
+\label{tab:docs}
+\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+Analysis & Documents \\
+\midrule
+EEGNet & \texttt{eegnet\_protocol.md} \\
+AT robustness & \texttt{at\_robustness\_protocol.md}, \texttt{at\_robustness\_results.md} \\
+Blink sensitivity & \texttt{blink\_sensitivity\_protocol.md}, \texttt{blink\_detector\_freeze.md} \\
+Historical amount & \texttt{history\_amount\_exploratory\_protocol.md} \\
+Euclidean alignment & \texttt{ea\_sensitivity\_protocol.md} \\
+Cross-subject pooling & \texttt{cross\_subject\_swlda\_protocol.md}, \texttt{cross\_subject\_swlda\_pr.md} \\
+Formal Test evaluation & \texttt{test\_evaluation\_plan.md}, \texttt{test\_evaluation\_results.md} \\
+Post hoc Test analysis & \texttt{test\_history\_amount\_plan.md}, \texttt{test\_history\_amount\_results.md} \\
+Individual differences & \texttt{individual\_differences\_report.md} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[h]
+\centering
+\small
+\caption{Mapping of analyses to notebooks.}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Notebooks & Content & Experiments \\
+\midrule
+01--02 & Data inventory and preprocessing & -- \\
+05--06 & Epoch policies & E1 \\
+07 & Calibration budget & E3 \\
+08 & Historical amount & E5 \\
+09 & Euclidean alignment & E6 \\
+10 & EEGNet & E4, E5 \\
+11 & AT robustness & E8 \\
+12 & Test evaluation & E9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
