@@ -91,8 +91,16 @@ and it was the online classifier in the source studies [4, 5]. Lotte et al. revi
 classification research [7]. They found adaptive and Riemannian methods strong, while deep learning had not
 yet convincingly improved on the state of the art at that time. EEGNet [8] is a compact convolutional
 network built from depthwise and separable convolutions. Its layers mirror classical EEG feature
-extraction, and it has few parameters, so it is suited to the limited training data typical of BCI. Whether it beats a well-implemented SWLDA in the low-calibration, within-subject regime is
-therefore an open, practical question.
+extraction, and it has few parameters, so it is suited to the limited training data typical of BCI. Cecotti and Gräser were the first to apply convolutional networks to P300 detection in a speller
+[15]. Whether a compact CNN beats a well-implemented SWLDA in the low-calibration, within-subject
+regime is therefore an open, practical question.
+
+**Artifact handling.** Epochs with large artifacts are commonly excluded from ERP analysis by a fixed
+peak-to-peak threshold. Jas et al. showed that such thresholds are better chosen from the data, by
+cross-validation, than set by hand, and that bad epochs can often be repaired rather than discarded
+[16]. For decoding, the question is different. A rejected epoch removes noise, but it also removes
+evidence about the attended character. Whether rejection helps a P300 classifier must therefore be
+judged by decoding accuracy, which is what our E1 experiment does.
 
 **Reducing calibration.** Jayaram et al. framed calibration reduction as transfer learning across
 sessions and subjects [9]. Lu et al. started a P300 speller from a subject-independent model trained
@@ -185,8 +193,9 @@ limit the influence of frontal artifacts:
 - **Features.** For each channel, the mean of each of sixteen 50 ms windows over 0–800 ms, giving 256
   features (16 channels × 16 windows).
 - **Model.** Stepwise ordinary least squares on the target label. A feature enters at p < 0.10 and is
-  removed at p > 0.15, with at most 60 features. The selected features define a linear discriminant.
-  This follows the standard P300 practice [3] in a project-owned implementation.
+  removed at p > 0.15, with at most 60 features. These are the settings used by Krusienski et al.
+  [17], and they follow the standard P300 practice [3]. The selected features define a linear
+  discriminant. The implementation is the project's own.
 - **Probabilities.** Platt scaling [12] fitted on the training scores. It is used only for log-loss
   and never changes the ranking of flashes.
 - **Fitting scope.** Feature scaling, feature selection and Platt calibration use only the model's
@@ -204,7 +213,11 @@ limit the influence of frontal artifacts:
   - a dense softmax layer (max-norm 0.25).
 
   It uses batch normalization, ELU activations and dropout 0.5. Kernel lengths were doubled from the
-  original 128 Hz design to keep the same durations at 256 Hz. No hyperparameters were tuned.
+  original 128 Hz design to keep the same durations at 256 Hz. No hyperparameters were tuned. The
+  network has 2,322 trainable parameters, against at most 60 weights for SWLDA. With history (36 + k
+  characters, at least 4,536 collected flashes), the training flashes outnumber the parameters. With
+  current data only at k = 3, there are just 378 collected flashes. That is the regime where dropout, max-norm
+  constraints and the small architecture matter most.
 - **Training.** Adam (learning rate 1e-3), batch size 64, class-weighted cross-entropy to handle the
   1 : 8 imbalance, deterministic algorithms and 5 random seeds per condition. Results are averaged over
   seeds within each participant.
@@ -257,6 +270,18 @@ or were part of the main design; "exploratory" analyses are descriptive.
 | E9 | Formal Test evaluation | Saved E1/E3/E4/E8 models scored on SE003 Static (primary) and Dyn (check) | 1,230 scored | Confirmatory, run once |
 | E10 | Individual differences | Participant features vs history gain | — | Exploratory |
 | E11 | Historical amount on Test | Saved E5 models scored on SE003 Static | 3,900 scored | Post hoc |
+
+**Controls.** Every comparison is paired within participant, and only one factor changes at a time:
+- E1 and E2 compare policies on the same models' training and validation characters, with policy A
+  as the reference.
+- E3 compares history + current against current only at the same budget k.
+- E4 compares the two decoders on identical data, splits and rejection masks.
+- E5–E7 compare against current only at the same k.
+
+**Sample size.** The unit of inference is the participant (n = 10). This is enough to detect the
+larger effects reported here, such as the history gain at k = 3 or the EEGNet advantage, but small
+effects may go undetected. Intervals of that kind are reported as "including 0", not as evidence of
+no effect.
 
 ### 5.3 Metrics and statistics
 
@@ -337,18 +362,27 @@ choices.
 
 ### 7.1 RQ1: epoch rejection (E1, E2)
 
-Table 2. Character accuracy on 180 validation characters (SWLDA).
+Table 2. Character accuracy on 180 validation characters (SWLDA), validation flashes kept, and paired
+exact binomial tests on discordant characters.
 
 | | A | B | C |
 |---|---|---|---|
 | Correct characters | 142 (78.9%) | 138 (76.7%) | 124 (68.9%) |
 | Characters with no output | 0 | 1 | 6 |
+| Validation flashes kept (of 22,680) | 21,963 (96.8%) | 21,433 (94.5%) | 18,944 (83.5%) |
+
+| Comparison | Accuracy difference | Discordant characters | p |
+|---|---|---|---|
+| B − A | −2.2 points | A only 5, B only 1 | 0.22 |
+| C − A | −10.0 points | A only 21, C only 3 | 0.00028 |
+| C − B | −7.8 points | B only 21, C only 7 | 0.013 |
 
 ![Figure 3](figures/character_accuracy_by_strategy.png)
 
 *Figure 3. Character accuracy by rejection policy.*
 
-- C is significantly below A and B. B versus A is not significant.
+- C is significantly below A and B; B versus A is not significant. C keeps only 83.5% of validation
+  flashes, against 96.8% for A, so the accuracy loss follows the loss of evidence.
 - Rule C also delays each decision by about 1.34 s while it waits for blink confirmation.
 - C's loss comes almost entirely from F_05 and F_25, the two participants with the most blink overlap.
 - **Sensitivity.** A8 reached 145/180 characters (80.6%) and AT 143/180 (79.4%), against 142/180 for
@@ -392,20 +426,24 @@ Table 3. SWLDA macro validation flash AUC.
 
 *Figure 6. EEGNet-8,2 and SWLDA by calibration budget; identical data, splits and epochs.*
 
-Table 4. Macro validation flash AUC and paired differences (subject bootstrap 95% CI).
+Table 4. Macro validation flash AUC with paired differences (subject bootstrap 95% CI), and character
+accuracy on the 60 validation characters (EEGNet: mean of 5 seeds; descriptive).
 
-| Scheme | k | SWLDA | EEGNet | EEGNet − SWLDA |
-|---|---|---|---|---|
-| Current only | 3 | 0.749 | 0.801 | +0.052 [+0.027, +0.077] |
-| Current only | 6 | 0.795 | 0.821 | +0.026 [+0.013, +0.042] |
-| Current only | 12 | 0.820 | 0.846 | +0.026 [+0.016, +0.037] |
-| History + current | 0 | 0.809 | 0.827 | +0.018 [+0.009, +0.027] |
-| History + current | 3 | 0.823 | 0.839 | +0.016 [+0.007, +0.025] |
-| History + current | 6 | 0.822 | 0.842 | +0.019 [+0.001, +0.036] |
-| History + current | 12 | 0.832 | 0.857 | +0.026 [+0.015, +0.036] |
+| Scheme | k | SWLDA AUC | EEGNet AUC | EEGNet − SWLDA AUC | Char. acc. SWLDA | Char. acc. EEGNet |
+|---|---|---|---|---|---|---|
+| Current only | 3 | 0.749 | 0.801 | +0.052 [+0.027, +0.077] | 65.0% | 76.3% |
+| Current only | 6 | 0.795 | 0.821 | +0.026 [+0.013, +0.042] | 70.0% | 76.7% |
+| Current only | 12 | 0.820 | 0.846 | +0.026 [+0.016, +0.037] | 76.7% | 81.7% |
+| History + current | 0 | 0.809 | 0.827 | +0.018 [+0.009, +0.027] | 76.7% | 81.3% |
+| History + current | 3 | 0.823 | 0.839 | +0.016 [+0.007, +0.025] | 80.0% | 81.3% |
+| History + current | 6 | 0.822 | 0.842 | +0.019 [+0.001, +0.036] | 80.0% | 83.3% |
+| History + current | 12 | 0.832 | 0.857 | +0.026 [+0.015, +0.036] | 81.7% | 85.7% |
 
 - **EEGNet is higher in all 7 cells, and every interval excludes 0.** The gain is largest with the
   least current data.
+- **Character accuracy follows the same order.** EEGNet is higher in every cell, most at current-only
+  k = 3 (76.3% vs 65.0%). With 6 characters per participant, these accuracies are coarse and are
+  reported descriptively.
 - **Within EEGNet, history + current minus current only is +0.038, +0.021 and +0.012** at k = 3, 6
   and 12. 8–9 of 10 participants are positive, but every interval includes 0.
 - **F_07's history does not transfer.** Inner validation stops after 1–4 epochs, and AUC falls below
@@ -582,6 +620,19 @@ F_23 remain weak with both decoders, and F_07 loses from history. The fluctuatio
 marker for deciding whose history to trust, but it was discovered and checked in the same ten
 participants.
 
+**Comparison with published performance.** Townsend et al. reported 92% online accuracy with the
+checkerboard paradigm and SWLDA [4]. Our SWLDA reaches 78.9% offline (Table 2) and 78.2% on Test
+Static. The numbers are not directly comparable, for four reasons:
+- we train on only 12 characters per session, against roughly 9–12 minutes of calibration in [4];
+- each character is decoded from one fixed block of 126 flashes;
+- our participants include target end users, whereas [4]'s main sample was 18 participants, with three
+  people with advanced ALS tested separately;
+- our pipeline was frozen without per-participant tuning.
+
+Within those constraints, EEGNet with history reaches 81–86% on the validation characters (Table 4).
+Mainsah et al. [5] showed that dynamic stopping can raise communication rate while keeping accuracy.
+Combining it with history-based calibration is a natural next step.
+
 ### 8.2 Implications for personalized decoding
 
 - **Reject as little as possible.** Use basic fault checks and keep moderately contaminated epochs.
@@ -680,13 +731,26 @@ alignment approach," *IEEE Transactions on Biomedical Engineering*, vol. 67, no.
 doi:10.1109/TBME.2019.2913914
 
 [12] J. C. Platt, "Probabilistic outputs for support vector machines and comparisons to regularized
-likelihood methods," in *Advances in Large Margin Classifiers*, MIT Press, pp. 61–74, 1999.
+likelihood methods," in A. Smola, P. Bartlett, B. Schölkopf and D. Schuurmans (eds.), *Advances in
+Large Margin Classifiers*. MIT Press, 1999.
 
-[13] B. Efron and R. J. Tibshirani, *An Introduction to the Bootstrap*. Chapman & Hall, 1993.
+[13] B. Efron and R. J. Tibshirani, *An Introduction to the Bootstrap*, Monographs on Statistics and
+Applied Probability 57. Chapman & Hall, 1993.
 
 [14] G. Schalk, D. J. McFarland, T. Hinterberger, N. Birbaumer and J. R. Wolpaw, "BCI2000: a
 general-purpose brain–computer interface (BCI) system," *IEEE Transactions on Biomedical
-Engineering*, vol. 51, no. 6, pp. 1034–1043, 2004.
+Engineering*, vol. 51, no. 6, pp. 1034–1043, 2004. doi:10.1109/TBME.2004.827072
+
+[15] H. Cecotti and A. Gräser, "Convolutional neural networks for P300 detection with application to
+brain–computer interfaces," *IEEE Transactions on Pattern Analysis and Machine Intelligence*,
+vol. 33, no. 3, pp. 433–445, 2011. doi:10.1109/TPAMI.2010.125
+
+[16] M. Jas, D. A. Engemann, Y. Bekhti, F. Raimondo and A. Gramfort, "Autoreject: automated artifact
+rejection for MEG and EEG data," *NeuroImage*, vol. 159, pp. 417–429, 2017.
+
+[17] D. J. Krusienski, E. W. Sellers, D. J. McFarland, T. M. Vaughan and J. R. Wolpaw, "Toward enhanced
+P300 speller performance," *Journal of Neuroscience Methods*, vol. 167, no. 1, pp. 15–21, 2008.
+doi:10.1016/j.jneumeth.2007.07.017
 
 ## Appendix A. Reproducibility and supporting documents
 
