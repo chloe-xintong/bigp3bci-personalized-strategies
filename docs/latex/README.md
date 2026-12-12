@@ -11,4 +11,4 @@ tectonic main.tex
 ```
 
 On Overleaf, upload the whole `docs/` folder and set `latex/main.tex` as the main document, so that
-`../figures/` resolves. Replace the `\author{...}` placeholder before submitting.
+`../figures/` resolves.

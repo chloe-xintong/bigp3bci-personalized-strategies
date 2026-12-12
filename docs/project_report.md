@@ -1,6 +1,7 @@
 # Toward Personalized P300 BCI Decoding: Epoch Rejection, Calibration Budget and Historical Data in bigP3BCI StudyF
 
-*Project report, December 2026. Data: bigP3BCI StudyF, 10 participants, 3 sessions each.*
+*Xintong Xu, Tianju He, Ke Xu. ECE 590 Brain–Computer Interfaces, project report, December 2026.
+Data: bigP3BCI StudyF, 10 participants, 3 sessions each.*
 
 ## Abstract
 
